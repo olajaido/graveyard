@@ -4,10 +4,10 @@ Checks whether an npm or PyPI package is abandoned, deprecated or has an unfixab
 
 The Power has three parts:
 
-- An MCP server, `graveyard`, with two read-only tools: `autopsy_package` and `autopsy_project`.
+- An MCP server, `graveyard`, with two read-only tools: `autopsy_package` and `autopsy_project`. Both return the `graveyard.autopsy` report with the verdict of model v2 (the hosted product's verdict) and, per package, `install_policy` (`block`, `warn` or `allow`) and `evidence_url`.
 - Requirements: `autopsy_project` needs `syft` on `PATH` (it runs Syft to read the project); `autopsy_package` does not. See the note under `mcp.json` below.
 - Three skills: `check-before-adding-dependency`, `reading-a-verdict` and `install-blocker-hook`.
-- A hook template, carried by the `install-blocker-hook` skill, that blocks an install command naming a package Graveyard can show is Dead or Cursed.
+- A hook template, carried by the `install-blocker-hook` skill, that blocks an install command naming a package Graveyard can show is Dead (declared) or Cursed, and warns on Ailing or Wounded. The Power, the CLI, the MCP server and the hosted product give the same verdict: they all use model v2 through one entry point.
 
 The Power uses the Agent Plugins format. There is no `POWER.md`: according to the [Install powers](https://kiro.dev/docs/powers/installation/) page, `plugin.json` alone suffices for the installer.
 
@@ -90,6 +90,8 @@ The dry run checks the command, not that Kiro delivers it. To check that the hoo
 | 2 | Block. At least one package qualifies. The reason is on stderr. |
 
 No other code is ever returned. A usage error also exits 0, with a one-line note.
+
+An allowed Ailing or Wounded package exits 0 with a `graveyard: warning: ...` line and its `evidence:` link on stdout (best effort, see below). A score alone never blocks: model v1 could call a package Dead by score; v2 calls it Ailing.
 
 ## 6. Limits
 

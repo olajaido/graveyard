@@ -47,6 +47,12 @@ TOKEN = "e2e-check-install-token-77"
 CLOCK = FakeClock(datetime(2026, 11, 10, 9, 0, tzinfo=UTC))
 AS_OF = date(2026, 11, 3)
 SIX_NOTE = "graveyard: six@1.17.0 unverified (no GitHub data), not gated\n"
+EXPRESS_WARNING = (
+    "graveyard: warning: npm express@5.3.0: Alive · Wounded: fix available{tail}\n"
+    "    evidence: https://api.osv.dev/v1/querybatch\n"
+)  # WARN policy: Wounded warns, never blocks
+EXPRESS_WARN = EXPRESS_WARNING.format(tail="")
+EXPRESS_RANGE_WARN = EXPRESS_WARNING.format(tail=" (range resolved to latest)")
 FILE_NOTE = "requirements.txt: 3 lines not checked (unpinned, URL or path, nested -r)"
 
 
@@ -146,7 +152,7 @@ def _outcomes(command: str, *, token: bool) -> tuple[list[object], OsvAgnosticUs
 def test_npm_install_express_with_token_is_silent_and_not_blocked() -> None:
     r = check("npm install express", token=True)
     assert_clean_log(r)
-    assert (r.code, r.out, r.err) == (0, "", "")
+    assert (r.code, r.out, r.err) == (0, EXPRESS_WARN, "")
     # KPW-TEST-8: the wrapper answered the express@5.3.0 OSV query exactly once
     assert r.osv.rewritten == [("express", "5.3.0", "4.17.1")]
 
@@ -162,6 +168,8 @@ def test_npm_install_express_with_token_is_silent_and_not_blocked() -> None:
 
 
 def test_pip_install_six_without_token_is_unverified() -> None:
+    """Model v2: six on partial evidence is Ailing (v1 said Dead by score). The verdict rests on
+    a missing GitHub signal, so the hook says so in one line; it neither blocks nor warns."""
     r = check("pip install six")
     assert_clean_log(r)
     assert (r.code, r.out, r.err) == (0, SIX_NOTE, "")
@@ -181,25 +189,22 @@ def test_range_request_blocks_on_declared_dead() -> None:
 def test_range_express_allows() -> None:
     r = check("npm install express@^5", token=True)
     assert_clean_log(r)
-    assert (r.code, r.out, r.err) == (0, "", "")
+    assert (r.code, r.out, r.err) == (0, EXPRESS_RANGE_WARN, "")
 
 
 def test_range_six_without_token_is_unverified() -> None:
     r = check('pip install "six<2"')
     assert_clean_log(r)
-    assert r.code == 0 and r.err == ""
-    # KPW-MAP-5 fragment (3) applies to a range that is Dead by score; the token-less
-    # "unverified" fragment (4) is for non-range targets only.
-    assert r.out == "graveyard: six: range not checked against 1.17.0 (Dead)\n"
+    assert (r.code, r.out, r.err) == (0, SIX_NOTE, "")
 
 
 def test_range_pycrypto_with_token() -> None:
-    """pycrypto is the recorded Cursed, Dead-by-score package and the cassette answers it
-    (latest 2.6.1), so this runs the real pipeline; no hand-built seam row is needed."""
+    """pycrypto is the recorded Cursed package (Ailing under model v2: v1 called it Dead by
+    score) and the cassette answers it (latest 2.6.1), so this runs the real pipeline."""
     r = check('pip install "pycrypto<3"', token=True)
     assert_clean_log(r)
     assert r.code == 0 and r.err == ""
-    assert r.out == "graveyard: pycrypto: range not checked against 2.6.1 (Dead · Cursed)\n"
+    assert r.out == "graveyard: pycrypto: range not checked against 2.6.1 (Ailing · Cursed)\n"
 
 
 # ------------------------------------------------------------- compound and wrapper forms
@@ -223,7 +228,7 @@ def test_compound_and_wrapper_forms(command: str, token: bool, code: int) -> Non
     elif "six" in command:
         assert (r.out, r.err) == (SIX_NOTE, "")
     else:
-        assert (r.out, r.err) == ("", "")
+        assert (r.out, r.err) == (EXPRESS_WARN, "")
 
 
 HEADLINES = [
@@ -247,7 +252,7 @@ def test_hook_payload_gives_the_same_results(command: str, token: bool, tmp_path
     # pin the headline outcomes so "identical" cannot hold vacuously
     expected = {
         "npm install request": (2, ""),
-        "npm install express": (0, ""),
+        "npm install express": (0, EXPRESS_WARN),
         "pip install six": (0, SIX_NOTE),
     }[command]
     assert (first.code, first.out) == expected
@@ -364,7 +369,7 @@ def test_token_is_never_shown_when_allowing_with_a_note() -> None:
 def test_token_is_never_shown_on_a_silent_allow() -> None:
     seen, wrap = _spy()
     r = check("npm install express", token=True, spy=wrap)
-    assert (r.code, r.out, r.err) == (0, "", "")
+    assert (r.code, r.out, r.err) == (0, EXPRESS_WARN, "")
     _assert_no_token(r, seen)
 
 

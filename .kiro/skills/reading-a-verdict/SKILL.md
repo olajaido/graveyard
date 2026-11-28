@@ -10,7 +10,7 @@ description: Interpret a Graveyard autopsy report: Alive, Resting, Ailing, Dead,
 - Alive: actively maintained. Safe to recommend.
 - Resting: quiet but stable, with no risk indicators. Informational only, not a warning.
 - Ailing: maintenance signals are declining. Mention it and prefer a healthier option if one exists.
-- Dead: abandoned, either declared so by its maintainers or by the evidence. Do not recommend it.
+- Dead: declared abandoned by its maintainers (deprecated, archived or retired). A score alone never makes a package Dead. Do not recommend it.
 - Cursed: a known vulnerability affects this version and no fixed version exists. Do not recommend it.
 - Wounded: a known vulnerability affects this version but a fixed version exists. Upgrade; this is not a reason to replace the package.
 - Unknown: there was not enough evidence to judge.
@@ -18,7 +18,7 @@ description: Interpret a Graveyard autopsy report: Alive, Resting, Ailing, Dead,
 
 ## Fields to read first
 
-`state` together with `summary.degraded` (a verdict in a degraded report rests on partial evidence, so read the two as a pair), `cursed`, `gate_eligible`, `why`, `evidence[*].source_url` and `truncated`. Only a gate-eligible Dead or Cursed result can block an install. Cite the evidence links when you explain a verdict. If `truncated` is true, the report is incomplete and you should say so.
+`state` together with `summary.degraded` (a verdict in a degraded report rests on partial evidence, so read the two as a pair), `cursed`, `gate_eligible`, `why`, `evidence[*].source_url` and `truncated`. Only a gate-eligible Dead or Cursed result can block an install; Ailing and Wounded warn. `install_policy` (`block`, `warn`, `allow`) and `evidence_url` give the policy and the link. Cite the evidence links when you explain a verdict. If `truncated` is true, the report is incomplete and you should say so.
 
 ## Rules
 

@@ -34,6 +34,8 @@ __all__ = [
     "block_message",
     "decide",
     "note",
+    "warning_text",
+    "warns",
 ]
 
 MAX_LINE: Final = 200
@@ -42,6 +44,8 @@ SHOWN_PER_KIND: Final = 2
 DEFAULT_BUDGET_SECONDS: Final = 10.0
 CHECK_LIMIT: Final = 20
 NOTE_PREFIX: Final = "graveyard: "
+WARNING_PREFIX: Final = "graveyard: warning: "
+SHOWN_WARNINGS: Final = 3
 CLOSING: Final = (
     "The install was not run. Choose a maintained alternative, or ask the user how to "
     "proceed; do not retry the install through another package manager."
@@ -78,6 +82,8 @@ class Checked:
     is_range: bool
     why: str
     unverified: tuple[str, ...] = ()
+    wounded: bool = False
+    evidence_url: str | None = None  # already validated by ``cli.text.safe_evidence_url``
 
 
 @dataclass(frozen=True)
@@ -174,13 +180,37 @@ def _split_purl(purl: str) -> tuple[str, str, str]:
 
 
 def _state_text(o: Checked) -> str:
-    return f"{o.state.value} · Cursed" if o.cursed else o.state.value
+    """The table's STATE cell: the base state plus the overlay (Cursed wins over Wounded)."""
+    if o.cursed:
+        return f"{o.state.value} · Cursed"
+    return f"{o.state.value} · Wounded" if o.wounded else o.state.value
 
 
-def _block_line(o: Checked) -> str:
+def _verdict_lines(o: Checked, indent: str) -> list[str]:
+    """One verdict line, then the evidence link on its own line when there is one.
+
+    The same text serves the block message and the warnings, so both read like the table. The
+    link is validated upstream (fixed hosts, strict characters); it is the only URL ever
+    printed and it is not defanged.
+    """
     ecosystem, name, version = _split_purl(o.purl)
     tail = " (range resolved to latest)" if o.is_range else ""
-    return _cut(_clean(f"  {ecosystem} {name}@{version}: {_state_text(o)}: {o.why}{tail}"))
+    lines = [_cut(_clean(f"{indent}{ecosystem} {name}@{version}: {_state_text(o)}: {o.why}{tail}"))]
+    if o.evidence_url is not None:
+        lines.append(f"{indent}  evidence: {o.evidence_url}")
+    return lines
+
+
+def warns(o: Outcome) -> bool:
+    """The WARN rule: an allowed package that is Ailing or Wounded, shown but never blocked.
+
+    Dead or Cursed packages that are not blocked (a range, or unverified) keep their own notes.
+    Ailing rests on the score, so it warns only when gate-eligible (seen evidence, D22); Wounded
+    comes from advisories and warns whatever the score evidence.
+    """
+    if not isinstance(o, Checked) or blocks(o) or _dead_or_cursed(o):
+        return False
+    return o.wounded or (o.state is BaseState.AILING and o.gate_eligible)
 
 
 def block_message(blocking: Sequence[Checked]) -> str:
@@ -188,7 +218,8 @@ def block_message(blocking: Sequence[Checked]) -> str:
     count = len(blocking)
     noun = "package" if count == 1 else "packages"
     lines = [f"graveyard: blocked: {count} dead or cursed {noun} in this install command"]
-    lines.extend(_block_line(o) for o in blocking[:MAX_BLOCK_LINES])
+    for o in blocking[:MAX_BLOCK_LINES]:
+        lines.extend(_verdict_lines(o, "  "))
     if count > MAX_BLOCK_LINES:
         lines.append(f"  … and {count - MAX_BLOCK_LINES} more")
     lines.append(CLOSING)
@@ -232,7 +263,18 @@ def _range_unchecked(o: Outcome) -> str | None:
 
 
 def _unverified(o: Outcome) -> str | None:
-    if isinstance(o, Checked) and not o.is_range and not blocks(o) and _dead_or_cursed(o):
+    """The one-line unverified note: the verdict rests on a score with signals missing.
+
+    It only says so. The verdict and the BLOCK/WARN rules do not read it. A range that is Dead
+    or Cursed has its own fragment (``_range_unchecked``).
+    """
+    covered_by_range_note = o.is_range and _dead_or_cursed(o) if isinstance(o, Checked) else False
+    if (
+        isinstance(o, Checked)
+        and not o.gate_eligible
+        and not blocks(o)
+        and not covered_by_range_note
+    ):
         name, version = _name_version(o.purl)
         what = unverified_short(o.unverified) if o.unverified else "no data"
         return _clean(f"{name}@{version} unverified ({what}), not gated")
@@ -272,6 +314,18 @@ def note(
     return _cut(_clean(NOTE_PREFIX + "; ".join(fragments)))
 
 
+def warning_text(warning: Sequence[Checked]) -> str:
+    """The stdout warning lines for allowed Ailing or Wounded packages (at most 3 shown)."""
+    lines: list[str] = []
+    for o in warning[:SHOWN_WARNINGS]:
+        first, *rest = _verdict_lines(o, "  ")
+        lines.append(f"{WARNING_PREFIX}{first.strip()}")
+        lines.extend(rest)
+    if len(warning) > SHOWN_WARNINGS:
+        lines.append(f"{WARNING_PREFIX}and {len(warning) - SHOWN_WARNINGS} more")
+    return "\n".join(lines) + "\n" if lines else ""
+
+
 def decide(
     outcomes: Sequence[Outcome],
     *,
@@ -291,4 +345,5 @@ def decide(
         total_targets=total_targets,
         budget_seconds=budget_seconds,
     )
-    return Decision(HookExit.ALLOW, text + "\n" if text else "", "")
+    warning = warning_text([o for o in outcomes if isinstance(o, Checked) and warns(o)])
+    return Decision(HookExit.ALLOW, (text + "\n" if text else "") + warning, "")

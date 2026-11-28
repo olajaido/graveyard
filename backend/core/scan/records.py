@@ -16,6 +16,7 @@ from typing import Any, Final
 
 from core.scoring.types import Advisory, PathInfo, ScoringResult, Signals
 from core.sources.model import EVIDENCE_KEYS, Evidence, SourceResult, SourceWarning
+from core.verdict import api_fields
 
 type Json = dict[str, Any]
 
@@ -217,7 +218,7 @@ def via_of(direct: bool, example_paths: Sequence[Mapping[str, Any]]) -> str | No
 
 def state_of(scoring: ScoringResult) -> str:
     """The API state of a scored node (SB-CLS-3). ``Unknown`` is reported as ``unknown``."""
-    return scoring.base_state.value.lower()
+    return str(api_fields(scoring)["state"])
 
 
 def build_node_record(
@@ -262,16 +263,11 @@ def build_node_record(
         )
         return record
     signals = signals_to_json(result.signals)
+    record.update(api_fields(scoring))
+    # The record's own values win for the two keys the node carries before it is scored.
+    record["servicesAffected"] = info.services_affected
+    record["modelVersion"] = model_version
     record.update(
-        state=state_of(scoring),
-        deadReason=scoring.dead_reason,
-        cursed=scoring.cursed,
-        wounded=scoring.wounded,
-        mortality=scoring.mortality,
-        confidence=scoring.confidence,
-        priority=scoring.priority,
-        exposure=scoring.exposure,
-        exposureAssumed=scoring.exposure_assumed,
         signals=signals,
         evidence={key: evidence_to_json(result.evidence[key]) for key in EVIDENCE_KEYS},
         contributions=dict(scoring.contributions),

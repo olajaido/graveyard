@@ -364,3 +364,74 @@ def test_hook_agrees_with_the_gate_on_real_reports() -> None:
     assert not _decide(
         *[_to_checked(r) for r in report.rows if r.scoring.purl not in report.matches]
     ).stderr
+
+
+# ---------------------------------------------------------- WARN policy and evidence link
+_LINK = "https://api.deps.dev/v3/systems/npm/packages/foo/versions/1.0.0"
+
+
+def _ck(**kwargs: object) -> Checked:
+    base: dict[str, object] = {
+        "purl": "pkg:npm/foo@1.0.0",
+        "state": BaseState.ALIVE,
+        "dead_reason": None,
+        "cursed": False,
+        "gate_eligible": True,
+        "is_range": False,
+        "why": "reason",
+    }
+    return Checked(**{**base, **kwargs})  # type: ignore[arg-type]
+
+
+def test_ailing_warns_with_the_evidence_link_and_never_blocks() -> None:
+    d = decide(
+        [_ck(state=BaseState.AILING, evidence_url=_LINK)],
+        truncated=False,
+        files=(),
+        total_targets=1,
+    )
+    assert d.exit == 0 and d.stderr == ""
+    assert d.stdout == (
+        f"graveyard: warning: npm foo@1.0.0: Ailing: reason\n    evidence: {_LINK}\n"
+    )
+
+
+def test_wounded_warns_even_when_alive_and_the_block_message_carries_the_link() -> None:
+    warn = decide([_ck(wounded=True)], truncated=False, files=(), total_targets=1)
+    assert "Alive · Wounded: reason" in warn.stdout
+    block = decide(
+        [_ck(state=BaseState.DEAD, dead_reason="declared", evidence_url=_LINK)],
+        truncated=False,
+        files=(),
+        total_targets=1,
+    )
+    assert block.exit == 2
+    assert f"  npm foo@1.0.0: Dead: reason\n    evidence: {_LINK}\n" in block.stderr
+
+
+def test_an_unverified_ailing_package_gets_the_note_and_no_warning() -> None:
+    d = decide(
+        [_ck(state=BaseState.AILING, gate_eligible=False, unverified=("github",))],
+        truncated=False,
+        files=(),
+        total_targets=1,
+    )
+    assert (d.exit, d.stderr) == (0, "")
+    assert d.stdout == "graveyard: foo@1.0.0 unverified (no GitHub data), not gated\n"
+
+
+def test_safe_evidence_url_accepts_only_fixed_hosts_and_plain_characters() -> None:
+    from cli.text import safe_evidence_url
+
+    assert safe_evidence_url(_LINK) == _LINK
+    for bad in (
+        None,
+        "http://api.deps.dev/x",
+        "https://evil.example/x",
+        "https://api.deps.dev@evil.example/x",
+        "https://api.deps.dev/x y",
+        "https://api.deps.dev/x?q=1",
+        "https://api.deps.dev/x\n",
+        "https://api.deps.dev/" + "a" * 200,
+    ):
+        assert safe_evidence_url(bad) is None, bad

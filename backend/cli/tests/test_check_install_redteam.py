@@ -3,7 +3,9 @@
 Hostile package names, commands and requirement-file lines (control characters, bidi
 overrides, ANSI escapes, shell metacharacters, injection phrases, URLs) go through ``app.run``
 with the cassette replay transport, and hand-built outcomes go through ``decide``. No output
-may hold a raw control character (bar the final newline), a bidi override or a URL.
+may hold a raw control character (bar the final newline), a bidi override or a URL. The one
+exception is the evidence link on its own ``evidence:`` line: a plain https link to one of the
+fixed source hosts (``cli.text.safe_evidence_url``), which the verdict shows like the API does.
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ from cli.app import run
 from cli.hook import Checked, Failed, FileNote, Outcome, Unresolved, decide
 from cli.tests.support import FakeClock, make_env, subset_replay_transport
 from cli.tests.test_e2e_project import CLOCK_START
+from cli.text import safe_evidence_url
 from core.install.payload import COMMAND_FIELD, CWD_FIELD
 from core.scoring.types import BaseState
 from core.sources.tests import recorded as rec
@@ -33,7 +36,20 @@ _HOSTILE = f"{_CONTROLS}{_BIDI}{_ANSI}{_INJECTION}{_META}"
 _CONTROL_RE = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f]")
 _BIDI_RE = re.compile("[\u202a-\u202e\u2066-\u2069]")
 _URL_RE = re.compile(r"https?://", re.IGNORECASE)
+_EVIDENCE_LINE = re.compile(r" +evidence: (https://\S+)")
 _LINE_SEPARATORS = ("\u2028", "\u2029")
+
+
+def _without_evidence_links(text: str) -> str:
+    """Drop each ``evidence:`` line after checking its link passes ``safe_evidence_url``."""
+    kept: list[str] = []
+    for line in text.splitlines(keepends=True):
+        match = _EVIDENCE_LINE.fullmatch(line.rstrip("\n"))
+        if match is not None:
+            assert safe_evidence_url(match.group(1)) == match.group(1), repr(line)
+        else:
+            kept.append(line)
+    return "".join(kept)
 
 
 def _assert_clean(*streams: str) -> None:
@@ -41,7 +57,7 @@ def _assert_clean(*streams: str) -> None:
         body = text[:-1] if text.endswith("\n") else text
         assert not _CONTROL_RE.search(body.replace("\n", "")), repr(text)
         assert not _BIDI_RE.search(text), repr(text)
-        assert not _URL_RE.search(text), repr(text)
+        assert not _URL_RE.search(_without_evidence_links(text)), repr(text)
         assert not any(sep in text for sep in _LINE_SEPARATORS), repr(text)
 
 

@@ -1,6 +1,6 @@
 # graveyard CLI
 
-`graveyard autopsy` runs the whole Graveyard pipeline on your machine: it finds the dependencies of a project (or of the packages you name), looks each one up in the public sources, scores it with the deterministic mortality model, ranks the results by priority, prints a table and can write a versioned JSON report. It exits with a code a CI job can gate on.
+`graveyard autopsy` runs the whole Graveyard pipeline on your machine: it finds the dependencies of a project (or of the packages you name), looks each one up in the public sources, scores it with the deterministic mortality model (v2, through the shared entry point `core.verdict`: the same verdict as the hosted product), ranks the results by priority, prints a table and can write a versioned JSON report. It exits with a code a CI job can gate on.
 
 The CLI is glue. It holds no scoring rules (`core.scoring` does), parses no responses (`core.sources` does) and opens no sockets of its own (`sources` does, against a fixed list of hosts). It never executes or installs anything from the project it reads.
 
@@ -146,6 +146,8 @@ echo '{"tool_input":{"command":"npm install request"}}' | graveyard check-instal
 
 **It fails open.** Every failure, including an unreadable payload, a timeout, an unresolvable package, unavailable sources and an internal error, exits 0, with at most one line on stdout saying what was not checked. It never exits 1, 3 or 4. Exit 2 is returned only when a gate-eligible package is known to be dead or cursed (the `--fail-on dead,cursed` gate of `autopsy`, reused). An agent cannot tell a failed check from a safe package, so a block means "known dead" and an allow is no guarantee of "healthy". The hook is a guard rail, not a gate. A block writes the reason to stderr and nothing to stdout.
 
+**Install policy and messages.** BLOCK (exit 2) on a gate-eligible Dead (declared) or Cursed package. WARN on an allowed Ailing or Wounded package: exit 0 and one `graveyard: warning: <ecosystem> <name>@<version>: <State>: <why>` line on stdout, with an `evidence: <link>` line under it. An Ailing or Dead verdict that rests on a skipped source is unverified: it gets no warning, and stdout carries the one-line note `graveyard: <name>@<version> unverified (no GitHub data), not gated`. The note only informs; it never changes the verdict, the exit code or the policy. A score alone never blocks. The block message has the same line and the same `evidence:` link. The link is the `source_url` the API shows for the verdict (declared Dead: the S1 source; Cursed or Wounded: the advisory source; Ailing: the source of its largest contribution), printed only when it is a plain https link to one of the fixed source hosts. The autopsy JSON carries the same two facts per package as `install_policy` (`block`, `warn` or `allow`) and `evidence_url`.
+
 **The range rule.** A package pinned to an exact version is judged on that version. A package with no version, `latest`, `*` or a lone `>=V` is judged on the latest version, because that is what the manager installs. For any other range (`^1.2`, `~=2.0`, `<3`), the installed version may differ from the latest, so only a package that is *declared* Dead (deprecated or archived by its maintainers) may block. A range target that is Cursed, or Dead only by score, never blocks; it appears in the note as `range not checked against <range>`.
 
 **`-r` requirements files.** For `pip install -r FILE`, `python -m pip install -r`, `uv pip install -r` and `uv add -r` (also `--requirement`), the pinned lines of the file are checked as exact versions. No other manager reads a file. `cli/requirements_file.py` is the only module that reads one.
@@ -193,7 +195,7 @@ SYFT_CHECK_FOR_APP_UPDATE=false uv run graveyard autopsy cli/tests/fixtures/anch
   --syft ~/.local/bin/syft --as-of 2026-11-03 --all
 ```
 
-Run it without `GITHUB_TOKEN` to see the degraded path (`six` is then Dead on partial evidence, shown as unverified and not gated, as would an Ailing verdict reached the same way). The expected result is the nine anchor packages, with request, left-pad, node-uuid, nose and pycrypto Dead. Live data may differ in detail from the recorded cassette the tests use.
+Run it without `GITHUB_TOKEN` to see the degraded path (`six` is then Ailing on partial evidence, shown as unverified and not gated). The expected result is the nine anchor packages, with request, left-pad and node-uuid Dead (declared), and pycrypto and nose Ailing (model v1 called them Dead by score; v2 never makes a score alone Dead). Live data may differ in detail from the recorded cassette the tests use.
 
 The same check exists as an opt-in contract test, marked `syft`, which runs the real binary on the fixture project and asserts the nine packages and their paths after augmentation. It skips itself, with a reason, unless a `syft` reporting exactly 1.56.0 is found on `PATH` or in `~/.local/bin`:
 

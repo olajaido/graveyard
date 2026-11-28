@@ -9,10 +9,11 @@ from typing import Literal
 
 from cli.args import GateClass
 from cli.errors import ExitCode
-from cli.text import sanitise
+from cli.text import safe_evidence_url, sanitise
 from core.graph import GraphNode, GraphWarning
 from core.scoring.types import BaseState, ScoringResult, Signals
 from core.sources.model import ItemError, SourceResult, SourceStats
+from core.verdict import InstallAction, evidence_key, install_action
 
 WARNING_CODES: frozenset[str] = frozenset(
     {"LOCKFILE_UNREADABLE", "GITHUB_TOKEN_MISSING", "GITHUB_TOKEN_INVALID", "DIRECT_NOT_IN_SBOM"}
@@ -100,6 +101,18 @@ class Row:
     @property
     def unverified_reason(self) -> str | None:
         return unverified_text(self.unverified) if self.unverified else None
+
+    @property
+    def install_policy(self) -> InstallAction:
+        """``block``, ``warn`` or ``allow``: the install policy of ``core.verdict``."""
+        return install_action(self.scoring)
+
+    @property
+    def evidence_url(self) -> str | None:
+        """The API's ``source_url`` evidence link for the verdict, if safe to print."""
+        key = evidence_key(self.scoring, self.signals)
+        evidence = self.source.evidence.get(key) if key is not None else None
+        return safe_evidence_url(evidence.source_url if evidence is not None else None)
 
 
 @dataclass(frozen=True)
