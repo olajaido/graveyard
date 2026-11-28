@@ -1,4 +1,5 @@
-"""Classify (SB-CLS-1 to SB-CLS-4): model v2 over the cached autopsies. No scoring logic here."""
+"""Classify (SB-CLS-1 to SB-CLS-4): the shared verdict entry point (model v2) over the cached
+autopsies. No scoring logic here."""
 
 from __future__ import annotations
 
@@ -16,8 +17,8 @@ from core.scan.records import (
 )
 from core.scoring import sort_results
 from core.scoring.types import ScoringResult
-from core.scoring.v2 import score_package_v2
 from core.sources.model import SourceResult
+from core.verdict import classify_package
 from workflow.common import Deps, scan_id_of, set_stage, task
 
 
@@ -44,7 +45,7 @@ def run(event: dict[str, Any], deps: Deps) -> dict[str, Any]:
         signals = dataclasses.replace(
             parsed.signals, paths=info.path_infos, services_affected=info.services_affected
         )
-        scored.append((info, parsed, score_package_v2(signals)))
+        scored.append((info, parsed, classify_package(signals).scoring))
 
     ordered = sort_results([s for _, _, s in scored if s is not None])
     rank = {s.purl: i for i, s in enumerate(ordered)}

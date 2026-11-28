@@ -33,6 +33,7 @@ from cli.hook import (
     Unresolved,
     decide,
 )
+from cli.model import Row
 from cli.pipeline import PURL_INPUTS, Transport, make_config, rank
 from cli.requirements_file import RequirementLoad, base_directory, load_requirements
 from cli.text import sanitise
@@ -53,6 +54,7 @@ from sources.clock import SystemClock
 __all__ = [
     "CheckOptions",
     "CheckUsage",
+    "checked_from_row",
     "evaluate",
     "parse_check_args",
     "run",
@@ -202,16 +204,22 @@ async def _one(
     report = rank([None], [result], batch.stats, None, PURL_INPUTS, opts, as_of)
     if not report.rows:
         return Failed(purl)
-    row = report.rows[0]
+    return checked_from_row(report.rows[0], is_range=isinstance(target.spec, Range))
+
+
+def checked_from_row(row: Row, *, is_range: bool) -> Checked:
+    """The hook outcome for one ranked row: the verdict fields of ``core.verdict``, unchanged."""
     return Checked(
-        purl=purl,
+        purl=row.scoring.purl,
         state=row.scoring.base_state,
         dead_reason=row.scoring.dead_reason,
         cursed=row.scoring.cursed,
         gate_eligible=row.gate_eligible,
-        is_range=isinstance(target.spec, Range),
+        is_range=is_range,
         why=row.why,
         unverified=row.unverified,
+        wounded=row.scoring.wounded,
+        evidence_url=row.evidence_url,
     )
 
 

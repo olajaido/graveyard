@@ -45,27 +45,27 @@ def test_without_a_token_the_gate_still_trips_on_declared_deaths_and_cursed(no_t
     assert no_token.code == 1
     matches = no_token.report["summary"]["gate"]["matches"]
     assert matches == [
-        PURLS["pycrypto"],  # Dead by score and Cursed: always gated
+        PURLS["pycrypto"],  # Ailing and Cursed (model v2: no longer Dead by score): gated
         PURLS["left-pad"],  # declared dead
         PURLS["request"],  # declared dead and Cursed
         PURLS["node-uuid"],  # declared dead
-        PURLS["nose"],  # Dead by score, no repository: nothing was skipped
-    ]
+    ]  # nose is Ailing (v1 said Dead by score): the score alone never trips the dead class
 
 
-def test_six_is_dead_on_partial_evidence_unverified_and_not_gated(no_token: Run) -> None:
+def test_six_is_ailing_on_partial_evidence_unverified_and_not_gated(no_token: Run) -> None:
     six = _package(no_token, "six")
-    assert six["state"] == "Dead"
-    assert six["dead_reason"] == "score"
+    assert six["state"] == "Ailing"  # v1 said Dead by score on the same partial evidence
+    assert six["dead_reason"] is None
     assert six["gate_eligible"] is False
     assert six["unverified_reason"] == "github data unavailable"  # the JSON keeps the long form
     assert str(six["why"]).startswith("unverified: no GitHub data")
     assert SIX not in no_token.report["summary"]["gate"]["matches"]
 
 
-def test_nose_has_no_repo_so_it_is_gated(no_token: Run) -> None:
+def test_nose_has_no_repo_so_it_is_eligible_and_ailing(no_token: Run) -> None:
     nose = _package(no_token, "nose")
-    assert nose["state"] == "Dead" and nose["dead_reason"] == "score"
+    assert nose["state"] == "Ailing" and nose["dead_reason"] is None
+    assert nose["install_policy"] == "warn"
     assert nose["repo"] is None
     assert nose["gate_eligible"] is True
     assert nose["unverified_reason"] is None
@@ -93,7 +93,7 @@ def test_the_table_footer_and_the_notes(no_token: Run) -> None:
     assert "unverified: no GitHub data" in six_line  # whole, at 100 columns, not cut
     assert max(len(line) for line in lines[:10]) <= 100
     assert "note: 1 package is unverified and was not gated" in no_token.err.splitlines()
-    assert "gate: 5 packages match --fail-on cursed,dead: " in no_token.err
+    assert "gate: 4 packages match --fail-on cursed,dead: " in no_token.err
 
 
 def test_the_other_states_are_not_touched(no_token: Run) -> None:
@@ -120,7 +120,6 @@ def test_with_a_token_nothing_is_unverified_and_six_is_resting(with_token: Run) 
         PURLS["left-pad"],
         PURLS["request"],
         PURLS["node-uuid"],
-        PURLS["nose"],
     ]
 
 
@@ -134,7 +133,7 @@ def test_six_alone_without_a_token_exits_zero_with_six_unverified(tmp_path: Path
     report = result.report
     six = report["packages"][0]
     assert six["purl"] == SIX
-    assert six["state"] == "Dead" and six["dead_reason"] == "score"
+    assert six["state"] == "Ailing" and six["dead_reason"] is None
     assert six["gate_eligible"] is False
     assert six["unverified_reason"] == "github data unavailable"
     assert report["summary"]["gate"] == {

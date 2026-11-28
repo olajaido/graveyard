@@ -1102,12 +1102,13 @@ _Draft opened by Graveyard (mortality model v1). Review before merging._
 | Version | Date | Changes |
 |---|---|---|
 | v1.0 | 2 Nov 2026 | Initial PRD |
-| v1.4 | 23 Nov 2026 | **Amendment: model v2 supersedes the "or score ≥ 60" rule of §7.4.** The hosted product (the scan backend and the web app) runs mortality model v2 (`.kiro/specs/mortality-model-v2`, design 7.5; held-out result in `docs/heldout-result.md`). The CLI, the MCP server and the Power still call model v1 until a later change wires v2 into them (`mortality-model-v2` design 4.1), so `graveyard check-install` can still treat a v1 score-Dead as Dead.
+| v1.4 | 23 Nov 2026 | **Amendment: model v2 supersedes the "or score ≥ 60" rule of §7.4.** Every Graveyard surface runs mortality model v2 (`.kiro/specs/mortality-model-v2`, design 7.5; held-out result in `docs/heldout-result.md`): the scan backend and the web app, the CLI (`graveyard autopsy`, `graveyard check-install`), the MCP server and the Power with its dead-install-blocker hook. They share one entry point, `core.verdict.classify_package`, so the same package gets the same verdict everywhere. Model v1 stays in the code only for the closed evaluation (`backend/eval`, `backend/core/scoring`).
+- Install policy, the same in the CLI, MCP and the hook: BLOCK on Dead (declared) or Cursed; WARN on Ailing or Wounded; a score alone never blocks.
 - Dead means S1 is true (declared dead) and nothing else. `dead_reason` is `"declared"` or null; the value `"score"` is not produced by v2.
 - A package that v1 classed Dead by score (mortality ≥ `thresholds.dead`, S1 not true) is Ailing. The set of flagged packages (Dead or Ailing) is the same as under v1.
 - Cursed and Wounded are unchanged (overlays on any base state; both true shows Cursed). The Cursed rule's "Dead or Ailing" condition keeps its meaning.
 - Edited in place: §6 (Dead and Ailing rows), §7.4 (Dead, Ailing and Resting rows), the status line. The §11 steering table and hooks H7 and H10 now name `frontend-design.md`, which replaces `ui-theme.md`.
-- The glossary of `.kiro/steering/product.md` carries the same change; `.kiro/steering/mortality-model.md` notes it. The scoring code and weights files are not changed by this amendment. |
+- The glossary of `.kiro/steering/product.md` carries the same change; `.kiro/steering/mortality-model.md` notes it. The scoring code and weights files are not changed by this amendment. A later change (28 Nov 2026) wired v2 into the CLI, MCP server and Power through `core.verdict`; see `docs/KIRO_JOURNAL.md`. |
 | v1.3 | 3 Nov 2026 | Spike results (ADR 0001):
 - Syft v1.56.0 adopted; CycloneDX 1.7 accepted.
 - New EX-8 (lockfile scope) and EX-9 (repo resolution and normalisation).

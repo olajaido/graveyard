@@ -18,9 +18,9 @@ from typing import Final
 
 from cli.args import GateClass
 from cli.model import Row
-from core.scoring import score_package
 from core.scoring.types import BaseState, ScoringResult, Signals
 from core.sources.model import SourceWarning
+from core.verdict import classify_package
 
 __all__ = ["cursed_by_age", "evaluate", "matches", "unverified_sources"]
 
@@ -43,7 +43,7 @@ def cursed_by_age(signals: Signals) -> bool:
     advisory is old enough. The threshold stays in the model (D9).
     """
     probe = Signals(purl=signals.purl, as_of=signals.as_of, s7_advisories=signals.s7_advisories)
-    return score_package(probe).cursed
+    return classify_package(probe).scoring.cursed
 
 
 def unverified_sources(

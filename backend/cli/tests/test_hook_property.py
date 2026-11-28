@@ -6,6 +6,7 @@ The oracle is written from the outcome fields, not by calling ``blocks``. Profil
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Sequence
 
 import pytest
@@ -51,6 +52,10 @@ _checked = st.builds(
     is_range=st.booleans(),
     why=_TEXT,
     unverified=_SOURCES,
+    wounded=st.booleans(),
+    evidence_url=st.sampled_from(
+        [None, "https://api.deps.dev/v3/systems/npm/packages/request/versions/2.88.2"]
+    ),
 )
 _outcome = st.one_of(
     _checked,
@@ -75,6 +80,15 @@ def _oracle_blocks(items: Sequence[Outcome]) -> bool:
     )
 
 
+def _oracle_warns(o: Outcome) -> bool:
+    """WARN policy: an allowed Ailing (seen evidence) or Wounded package that is not Dead/Cursed."""
+    return (
+        isinstance(o, Checked)
+        and not (o.state is BaseState.DEAD or o.cursed)
+        and (o.wounded or (o.state is BaseState.AILING and o.gate_eligible))
+    )
+
+
 def _oracle_has_fragment(
     items: Sequence[Outcome], truncated: bool, notes: Sequence[FileNote]
 ) -> bool:
@@ -84,7 +98,10 @@ def _oracle_has_fragment(
         or bool(notes)
         or any(
             isinstance(o, TimedOut | Unresolved | Failed)
-            or (isinstance(o, Checked) and (o.state is BaseState.DEAD or o.cursed))
+            or (
+                isinstance(o, Checked)
+                and (o.state is BaseState.DEAD or o.cursed or not o.gate_eligible)
+            )
             for o in items
         )
     )
@@ -111,13 +128,22 @@ def test_exit_matches_the_oracle_and_streams_are_consistent(
         assert len(d.stderr.splitlines()) <= 13
     else:
         assert d.stderr == ""
-        assert (d.stdout != "") is _oracle_has_fragment(items, truncated, notes)
+        warned = any(_oracle_warns(o) for o in items)
+        assert (d.stdout != "") is (_oracle_has_fragment(items, truncated, notes) or warned)
+        assert ("graveyard: warning: " in d.stdout) is warned
     for text in (d.stdout, d.stderr):
         assert sanitise(text.replace("\n", " ")) == text.replace("\n", " ")
         assert "\u2028" not in text and "\u2029" not in text
-    assert len(d.stdout.splitlines()) <= 1
-    assert d.stdout.count("\n") == (1 if d.stdout else 0)
-    assert len(d.stdout.rstrip("\n")) <= 200
+    # One note line (at most 200 characters), then at most 3 warnings of two lines and "and N more".
+    note_lines = [
+        line
+        for line in d.stdout.splitlines()
+        if not line.startswith(("graveyard: warning: ", "    evidence: "))
+    ]
+    assert len(note_lines) <= 1
+    assert len(d.stdout.splitlines()) <= 8
+    assert all(len(line) <= 200 for line in d.stdout.splitlines())
+    assert d.stdout.count("\n") == len(d.stdout.splitlines())
 
 
 @given(outcomes, st.booleans(), files, st.randoms(use_true_random=False))
@@ -149,9 +175,7 @@ def test_range_rules(o: Checked) -> None:
 
     **Validates: Requirements KPW-MAP-2, KPW-MAP-6**
     """
-    ranged = Checked(
-        o.purl, o.state, o.dead_reason, o.cursed, o.gate_eligible, True, o.why, o.unverified
-    )
+    ranged = dataclasses.replace(o, is_range=True)
     declared_dead = ranged.state is BaseState.DEAD and ranged.dead_reason == "declared"
     d = decide([ranged], truncated=False, files=(), total_targets=1)
     if ranged.cursed and not declared_dead:

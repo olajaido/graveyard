@@ -54,6 +54,8 @@ PACKAGE_KEYS = [
     "why",
     "gate_eligible",
     "unverified_reason",
+    "install_policy",
+    "evidence_url",
     "normalised_risks",
     "contributions",
     "evidence",

@@ -65,8 +65,8 @@ MM_ANC = {
     "express": ("Alive", None, False, True),
     "uuid": ("Alive", None, False, True),
     "moment": ("Alive", None, False, True),
-    "pycrypto": ("Dead", "score", True, False),
-    "nose": ("Dead", "score", False, False),
+    "pycrypto": ("Ailing", None, True, False),  # v1 said Dead by score; v2 never does
+    "nose": ("Ailing", None, False, False),
     "six": ("Resting", None, False, False),
 }
 
@@ -94,7 +94,8 @@ ASSUMED_ORDER = [
     "moment",
     "express",
 ]
-DEAD_IN_RANK_ORDER = ["pycrypto", "left-pad", "request", "node-uuid", "nose"]
+DEAD_IN_RANK_ORDER = ["left-pad", "request", "node-uuid"]  # declared dead only (model v2)
+AILING_IN_RANK_ORDER = ["pycrypto", "nose"]
 
 # Design §9.2: name -> (services_affected, direct, scope)
 GRAPH_FIELDS = {
@@ -280,7 +281,7 @@ def test_input_block(main: Run) -> None:
 def test_summary_counts(main: Run) -> None:
     summary = main.report["summary"]
     assert summary["packages"] == 9
-    assert summary["states"] == {"Dead": 5, "Unknown": 0, "Resting": 1, "Ailing": 0, "Alive": 3}
+    assert summary["states"] == {"Dead": 3, "Unknown": 0, "Resting": 1, "Ailing": 2, "Alive": 3}
     assert (summary["cursed"], summary["wounded"], summary["item_errors"]) == (2, 3, 0)
     assert summary["degraded"] is False
     assert summary["gate"] == {"fail_on": [], "tripped": False, "matches": []}
@@ -333,9 +334,9 @@ def test_no_absolute_path_and_no_token_anywhere(main: Run) -> None:
     [
         ("dead", 1, DEAD_IN_RANK_ORDER),
         ("cursed", 1, ["pycrypto", "request"]),
-        ("ailing", 0, []),
-        ("ailing,cursed", 1, ["pycrypto", "request"]),
-        ("dead,cursed,ailing", 1, DEAD_IN_RANK_ORDER),
+        ("ailing", 1, AILING_IN_RANK_ORDER),
+        ("ailing,cursed", 1, ["pycrypto", "request", "nose"]),
+        ("dead,cursed,ailing", 1, ["pycrypto", "left-pad", "request", "node-uuid", "nose"]),
     ],
 )
 def test_gate_matrix(tmp_path: Path, fail_on: str, code: int, matches: list[str]) -> None:

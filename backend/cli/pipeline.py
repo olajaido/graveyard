@@ -8,9 +8,9 @@ score and rank.
 Single-package mode (``--purl``, D19): the input stage is skipped; the validated purls go
 straight to the sources. There is no graph, so exposure stays assumed.
 
-This module holds no model logic (D9): scoring is ``score_package``, ordering is
-``sort_results``. It opens no sockets and imports no HTTP client (D17); the optional
-transport used by the tests is passed through to ``sources`` untouched.
+This module holds no model logic (D9): the verdict is ``core.verdict.classify_all`` (model v2, the
+same entry point the hosted workflow uses). It opens no sockets and imports no HTTP client (D17);
+the optional transport used by the tests is passed through to ``sources`` untouched.
 """
 
 from __future__ import annotations
@@ -43,11 +43,11 @@ from core.graph import (
     build_graph,
     exposure_inputs,
 )
-from core.scoring import score_package, sort_results
 from core.scoring.types import ScoringResult, Signals
 from core.sources.clock import Clock
 from core.sources.config import SourcesConfig
 from core.sources.model import ItemError, SourceResult, SourceStats
+from core.verdict import classify_all
 from sources import SourceSession
 
 __all__ = [
@@ -297,9 +297,10 @@ def rank(
             signals = dataclasses.replace(signals, paths=paths, services_affected=affected)
         scored[signals.purl] = (node, result, signals)
 
-    ordered: list[ScoringResult] = sort_results(
-        [score_package(signals) for _node, _result, signals in scored.values()]
-    )
+    ordered: list[ScoringResult] = [
+        verdict.scoring
+        for verdict in classify_all([signals for _node, _result, signals in scored.values()])
+    ]
     rows = tuple(
         _row(position, scoring, *scored[scoring.purl])
         for position, scoring in enumerate(ordered, start=1)

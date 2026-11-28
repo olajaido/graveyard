@@ -97,6 +97,8 @@ def _package(row: Row) -> dict[str, Any]:
             "why": row.why,
             "gate_eligible": row.gate_eligible,
             "unverified_reason": row.unverified_reason,
+            "install_policy": row.install_policy,
+            "evidence_url": row.evidence_url,
             "normalised_risks": dict(scoring.normalised_risks),
             "contributions": dict(scoring.contributions),
             "evidence": {key: _evidence(source.evidence[key]) for key in EVIDENCE_KEYS},
