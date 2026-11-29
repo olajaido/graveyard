@@ -1,4 +1,14 @@
-import type { Certificate, GravePage, GraveSummary, Problem, Scan, ScanAccepted } from './types';
+import type {
+  Certificate,
+  Features,
+  GravePage,
+  GraveSummary,
+  Problem,
+  RitePlan,
+  RitePrResult,
+  Scan,
+  ScanAccepted,
+} from './types';
 
 export type ApiErrorKind = 'problem' | 'network' | 'timeout' | 'parse';
 
@@ -11,12 +21,15 @@ export class ApiError extends Error {
   readonly kind: ApiErrorKind;
   readonly status?: number;
   readonly detail?: string;
-  constructor(kind: ApiErrorKind, status?: number, detail?: string) {
+  /** The fixed machine-readable code of a rite refusal (`RiteErrorCode`), when the problem has one. */
+  readonly code?: string;
+  constructor(kind: ApiErrorKind, status?: number, detail?: string, code?: string) {
     super(`${kind}${status ? ` ${status}` : ''}`);
     this.name = 'ApiError';
     this.kind = kind;
     this.status = status;
     this.detail = detail;
+    this.code = code;
   }
 }
 
@@ -35,11 +48,24 @@ export interface Client {
     signal?: AbortSignal,
   ): Promise<{ total: number; items: GraveSummary[] }>;
   getGrave(scanId: string, purl: string, signal?: AbortSignal): Promise<Certificate>;
+  /** The feature flags. A flag the server cannot read is false (weekend-rites WR-FLAG-4). */
+  getFeatures(signal?: AbortSignal): Promise<Features>;
+  /** Plan a rite for one package. Writes nothing to GitHub (WR-RITE). */
+  planRite(scanId: string, purl: string, signal?: AbortSignal): Promise<RitePlan>;
+  /** Open the draft pull request of the plan the user saw (WR-PR-6). */
+  openRitePullRequest(
+    scanId: string,
+    riteId: string,
+    planDigest: string,
+    signal?: AbortSignal,
+  ): Promise<RitePrResult>;
 }
 
 export const PAGE_LIMIT = 200;
 export const MAX_PAGES = 20;
 export const TIMEOUT_MS = 15_000;
+/** The rites routes wait for the rites function (up to 25 s), so they get longer than a read. */
+export const RITES_TIMEOUT_MS = 32_000;
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -68,6 +94,21 @@ function isCertificate(v: unknown): v is Certificate {
   return isObject(v) && typeof v.purl === 'string' && typeof v.state === 'string';
 }
 
+function isFeatures(v: unknown): v is Features {
+  return isObject(v) && isObject(v.flags);
+}
+function isRitePlan(v: unknown): v is RitePlan {
+  return (
+    isObject(v) &&
+    typeof v.riteId === 'string' &&
+    typeof v.planDigest === 'string' &&
+    Array.isArray(v.files) &&
+    typeof v.prEligible === 'boolean'
+  );
+}
+function isRitePr(v: unknown): v is RitePrResult {
+  return isObject(v) && typeof v.riteId === 'string' && isObject(v.pullRequest);
+}
 function isAccepted(v: unknown): v is ScanAccepted {
   return isObject(v) && typeof v.scanId === 'string';
 }
@@ -79,19 +120,24 @@ export function createClient({
 }: ClientOptions): Client {
   const origin = baseUrl.replace(/\/+$/, '');
 
-  async function request(path: string, init: RequestInit, outer?: AbortSignal): Promise<unknown> {
+  async function request(
+    path: string,
+    init: RequestInit,
+    outer?: AbortSignal,
+    limitMs: number = timeoutMs,
+  ): Promise<unknown> {
     const controller = new AbortController();
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
       controller.abort();
-    }, timeoutMs);
+    }, limitMs);
     const onAbort = () => controller.abort();
     if (outer?.aborted) controller.abort();
     outer?.addEventListener('abort', onAbort, { once: true });
     let response: Response;
     try {
-      // Only the four documented routes, built from the base URL and encoded parts; no credentials (UI-API-2).
+      // Only the documented routes, built from the base URL and encoded parts; no credentials (UI-API-2).
       response = await (fetchFn ?? globalThis.fetch)(`${origin}${path}`, {
         ...init,
         credentials: 'omit',
@@ -111,7 +157,12 @@ export function createClient({
       if (response.ok) throw new ApiError('parse');
     }
     if (!response.ok) {
-      throw new ApiError('problem', response.status, isProblem(body) ? body.detail : undefined);
+      throw new ApiError(
+        'problem',
+        response.status,
+        isProblem(body) ? body.detail : undefined,
+        isProblem(body) && typeof body.code === 'string' ? body.code : undefined,
+      );
     }
     return body;
   }
@@ -159,6 +210,39 @@ export function createClient({
         signal,
       );
       if (!isCertificate(body)) throw new ApiError('parse');
+      return body;
+    },
+    async getFeatures(signal) {
+      const body = await request('/v1/features', { method: 'GET' }, signal);
+      if (!isFeatures(body)) throw new ApiError('parse');
+      return body;
+    },
+    async planRite(scanId, purl, signal) {
+      const body = await request(
+        `${scanPath(scanId)}/rites`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ purl, type: 'reincarnate' }),
+        },
+        signal,
+        Math.max(timeoutMs, RITES_TIMEOUT_MS),
+      );
+      if (!isRitePlan(body)) throw new ApiError('parse');
+      return body;
+    },
+    async openRitePullRequest(scanId, riteId, planDigest, signal) {
+      const body = await request(
+        `${scanPath(scanId)}/rites/${encodeURIComponent(riteId)}/pull-request`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ confirm: true, planDigest }),
+        },
+        signal,
+        Math.max(timeoutMs, RITES_TIMEOUT_MS),
+      );
+      if (!isRitePr(body)) throw new ApiError('parse');
       return body;
     },
   };

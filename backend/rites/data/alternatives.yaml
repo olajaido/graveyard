@@ -1,0 +1,22 @@
+# Curated alternatives (weekend-rites WR-RITE-1, MVP). One entry per dead package. No entry means no rite: nothing is invented.
+# class: native (a built-in does the job) or removal (the dependency is not needed). Both are applied by deleting the dependency;
+# the rite refuses while the repository still imports the package, because code rewrites are not available yet.
+# import_names: the names the source code imports the package by (used only to look for call sites).
+- ecosystem: npm
+  name: querystring
+  class: native
+  replacement: "URLSearchParams (built into Node.js and the browser)"
+  import_names: ["querystring"]
+  note: "The npm package querystring is a copy of the Node.js querystring module. URLSearchParams is built in."
+- ecosystem: pypi
+  name: argparse
+  class: native
+  replacement: "argparse (part of the Python standard library)"
+  import_names: ["argparse"]
+  note: "The PyPI package argparse is a backport for Python 2.6 and earlier. The standard library has had argparse since Python 3.2."
+- ecosystem: pypi
+  name: typed-ast
+  class: native
+  replacement: "ast (part of the Python standard library)"
+  import_names: ["typed_ast"]
+  note: "typed-ast is no longer maintained. The standard library ast module parses the syntax of current Python versions."

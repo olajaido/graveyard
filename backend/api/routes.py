@@ -14,13 +14,15 @@ from typing import Any, Final, Protocol
 from urllib.parse import unquote
 
 from api.problem import problem, respond
+from core.flags import FLAGS
 from core.purl import parse_purl
 from core.scan import records
 from core.scan.errors import INVALID_INPUT, title_for
 from core.scan.ids import is_scan_id, new_scan_id
 from core.scan.links import evidence_links
 from exhume.validate import parse_ref, parse_repo
-from scan.config import kill_switch_on
+from rites.errors import TABLE as RITE_ERRORS
+from scan.config import flag_on, kill_switch_on
 from scan.store import ScanTable
 
 log = logging.getLogger("graveyard")
@@ -30,6 +32,9 @@ ROUTES: Final = (
     "GET /v1/scans/{scanId}",
     "GET /v1/scans/{scanId}/graves",
     "GET /v1/scans/{scanId}/graves/{purl+}",
+    "GET /v1/features",
+    "POST /v1/scans/{scanId}/rites",
+    "POST /v1/scans/{scanId}/rites/{riteId}/pull-request",
 )
 MAX_BODY_BYTES: Final = 4096
 STALE_SECONDS: Final = 600
@@ -58,6 +63,12 @@ class Runner(Protocol):
     def start(self, scan_id: str, payload: Mapping[str, Any]) -> None: ...
 
 
+class RitesInvoker(Protocol):
+    """Calls the rites function (request and response) and returns its reply."""
+
+    def invoke(self, payload: Mapping[str, Any]) -> Mapping[str, Any]: ...
+
+
 @dataclass
 class ApiDeps:
     table: ScanTable
@@ -65,6 +76,7 @@ class ApiDeps:
     param: Callable[[str], str]
     now: Callable[[], float]
     random: Callable[[int], bytes]
+    rites: RitesInvoker | None = None
 
 
 def _iso(epoch: float) -> str:
@@ -337,11 +349,128 @@ def get_grave(event: Mapping[str, Any], deps: ApiDeps) -> dict[str, Any]:
     return respond(200, out)
 
 
+def get_features(event: Mapping[str, Any], deps: ApiDeps) -> dict[str, Any]:
+    """The feature flags (WR-FLAG-4). A flag that cannot be read is off."""
+    return respond(200, {"flags": {name: flag_on(deps.param, name) for name in FLAGS}})
+
+
+def _paused(deps: ApiDeps) -> bool:
+    try:
+        return kill_switch_on(deps.param)
+    except Exception:  # an unreadable switch must not open the gate
+        return True
+
+
+def _rites_gate(deps: ApiDeps) -> dict[str, Any] | None:
+    """A problem when rites are off or not wired (404, as if absent) or paused (503)."""
+    if not flag_on(deps.param, "rites") or deps.rites is None:
+        return problem(404, "No such route.")
+    if _paused(deps):
+        return problem(503, "The crypt is resting. Rites are paused.")
+    return None
+
+
+def _rites_reply(reply: Mapping[str, Any]) -> dict[str, Any]:
+    if reply.get("ok") is True and isinstance(reply.get("result"), dict):
+        return respond(200, reply["result"])
+    code = reply.get("code")
+    if not isinstance(code, str) or code not in RITE_ERRORS:
+        code = "INTERNAL"
+    status, detail = RITE_ERRORS[code]
+    retry = reply.get("retryAfter")
+    headers = (
+        {"retry-after": str(int(retry))}
+        if status == 429 and isinstance(retry, int) and retry > 0
+        else None
+    )
+    return problem(status, detail, code, headers=headers)
+
+
+def post_rite(event: Mapping[str, Any], deps: ApiDeps) -> dict[str, Any]:
+    """Plan a rite for one package of a scan (the plan only; nothing is written to GitHub)."""
+    gate = _rites_gate(deps)
+    if gate is not None:
+        return gate
+    found = _scan_or_404(event, deps)
+    if isinstance(found, dict):
+        return found
+    scan_id, _meta = found
+    try:
+        body = _body(event)
+        if (
+            not isinstance(body, dict)
+            or set(body) != {"purl", "type"}
+            or body["type"] != "reincarnate"
+        ):
+            raise INVALID_INPUT
+        purl = body["purl"]
+        if not isinstance(purl, str) or len(purl) > 300:
+            raise INVALID_INPUT
+        parse_purl(purl)
+    except OverflowError:
+        return problem(413, "The request body is too large.")
+    except (INVALID_INPUT, ValueError):
+        return problem(
+            400, "The request is not valid. Send a package URL and the type reincarnate."
+        )
+    assert deps.rites is not None
+    try:
+        reply = deps.rites.invoke(
+            {"op": "plan", "scanId": scan_id, "purl": purl, "type": "reincarnate"}
+        )
+    except Exception:
+        log.error("rites invoke failed")
+        return problem(503, "The rite could not be prepared. Try again later.")
+    return _rites_reply(reply)
+
+
+def post_rite_pr(event: Mapping[str, Any], deps: ApiDeps) -> dict[str, Any]:
+    """Open the draft pull request of a planned rite, after the user confirmed the plan they saw."""
+    gate = _rites_gate(deps)
+    if gate is not None:
+        return gate
+    found = _scan_or_404(event, deps)
+    if isinstance(found, dict):
+        return found
+    scan_id, _meta = found
+    rite_id = (event.get("pathParameters") or {}).get("riteId")
+    try:
+        body = _body(event)
+        if (
+            not isinstance(body, dict)
+            or set(body) != {"confirm", "planDigest"}
+            or body["confirm"] is not True
+            or not isinstance(body["planDigest"], str)
+            or not isinstance(rite_id, str)
+        ):
+            raise INVALID_INPUT
+    except OverflowError:
+        return problem(413, "The request body is too large.")
+    except INVALID_INPUT:
+        return problem(400, "The request is not valid. Confirm the plan you were shown.")
+    assert deps.rites is not None
+    payload = {
+        "op": "open_pr",
+        "scanId": scan_id,
+        "riteId": rite_id,
+        "planDigest": body["planDigest"],
+    }
+    try:
+        reply = deps.rites.invoke(payload)
+    except Exception:
+        log.error("rites invoke failed")
+        return problem(503, "The pull request could not be opened. Try again later.")
+    return _rites_reply(reply)
+
+
 HANDLERS: Final[dict[str, Callable[[Mapping[str, Any], ApiDeps], dict[str, Any]]]] = {
     "POST /v1/scans": post_scan,
     "GET /v1/scans/{scanId}": get_scan,
     "GET /v1/scans/{scanId}/graves": get_graves,
     "GET /v1/scans/{scanId}/graves/{purl+}": get_grave,
+    "GET /v1/features": get_features,
+    "POST /v1/scans/{scanId}/rites": post_rite,
+    "POST /v1/scans/{scanId}/rites/{riteId}/pull-request": post_rite_pr,
 }
 
 if __name__ == "__main__":  # prints the route keys for the Terraform guard (CI)

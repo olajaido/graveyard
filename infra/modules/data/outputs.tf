@@ -26,3 +26,7 @@ output "ssm_parameter_arn_pattern" {
   description = "ARN pattern of the env's SSM parameters, for read policies."
   value       = "arn:${var.partition}:ssm:${var.region}:${var.account_id}:parameter/graveyard/${var.env}/*"
 }
+output "flag_values" {
+  description = "The feature flags and their value at creation (the env root tests read it)."
+  value       = { for k in local.flag_names : k => lookup(var.flag_initial, k, "off") }
+}

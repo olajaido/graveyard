@@ -30,3 +30,7 @@ output "environment" {
   description = "The environment variables of the function: names only."
   value       = var.environment
 }
+output "role_boundary_arn" {
+  description = "The permissions boundary of the role (the env root tests assert which of the three it is)."
+  value       = aws_iam_role.this.permissions_boundary
+}

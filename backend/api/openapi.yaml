@@ -97,6 +97,78 @@ paths:
                 $ref: "#/components/schemas/Certificate"
         "400": {$ref: "#/components/responses/Problem"}
         "404": {$ref: "#/components/responses/Problem"}
+  /v1/features:
+    get:
+      operationId: getFeatures
+      summary: Feature flags (weekend-rites WR-FLAG-4). A flag that cannot be read is false.
+      responses:
+        "200":
+          description: The flags
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Features"
+  /v1/scans/{scanId}/rites:
+    post:
+      operationId: planRite
+      summary: Plan a rite for one package of a scan. Writes nothing to GitHub.
+      description: >-
+        The PRD shows `POST /v1/scans/{scanId}/graves/{purl}/rites`. A greedy path variable (`{purl+}`) must be the last
+        segment of an API Gateway route, so the package URL is sent in the body instead.
+        Answers 404 while the flag `rites` is off.
+      parameters:
+        - $ref: "#/components/parameters/ScanId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RiteRequest"
+      responses:
+        "200":
+          description: The plan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RitePlan"
+        "400": {$ref: "#/components/responses/Problem"}
+        "404": {$ref: "#/components/responses/Problem"}
+        "413": {$ref: "#/components/responses/Problem"}
+        "422": {$ref: "#/components/responses/Problem"}
+        "503": {$ref: "#/components/responses/Problem"}
+  /v1/scans/{scanId}/rites/{riteId}/pull-request:
+    post:
+      operationId: openRitePullRequest
+      summary: Open the draft pull request of a planned rite
+      description: >-
+        Needs `confirm: true` and the `planDigest` the user saw. Draft only, never merged, only for repositories on the
+        allow-list where the Rites app is installed. The same call returns the same pull request. The PRD shows
+        `POST /v1/rites/{riteId}/pull-request`; the scan id is part of the path so the rite is found by key.
+      parameters:
+        - $ref: "#/components/parameters/ScanId"
+        - name: riteId
+          in: path
+          required: true
+          schema: {type: string, pattern: "^[a-z2-7]{26}$"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RitePrRequest"
+      responses:
+        "200":
+          description: The pull request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RitePrResult"
+        "400": {$ref: "#/components/responses/Problem"}
+        "403": {$ref: "#/components/responses/Problem"}
+        "404": {$ref: "#/components/responses/Problem"}
+        "409": {$ref: "#/components/responses/Problem"}
+        "429": {$ref: "#/components/responses/Problem"}
+        "503": {$ref: "#/components/responses/Problem"}
 components:
   parameters:
     ScanId:
@@ -120,6 +192,9 @@ components:
         title: {type: string}
         status: {type: integer}
         detail: {type: string}
+        code:
+          description: A fixed machine-readable code of a rite refusal (`RiteErrorCode`). Absent on other problems.
+          $ref: "#/components/schemas/RiteErrorCode"
     CreateScan:
       type: object
       additionalProperties: false
@@ -472,3 +547,115 @@ components:
               items: {$ref: "#/components/schemas/EvidenceLink"}
             asOf: {type: string}
             modelVersion: {type: string}
+    RiteErrorCode:
+      description: Fixed codes of a rite refusal (`rites/errors.py`). A test fails when this list and `CODES` differ.
+      enum:
+        - INVALID_INPUT
+        - NOT_FOUND
+        - NO_ALTERNATIVE
+        - NOT_DIRECT
+        - APP_NOT_INSTALLED
+        - REF_NOT_DEFAULT
+        - UNSUPPORTED_FORMAT
+        - CALL_SITES_FOUND
+        - RITE_TOO_LARGE
+        - RITE_TIMEOUT
+        - REPO_NOT_ALLOWED
+        - PR_DISABLED
+        - PLAN_CHANGED
+        - PLAN_STALE
+        - BRANCH_CONFLICT
+        - RATE_LIMITED
+        - GITHUB_FAILED
+        - INTERNAL
+    Features:
+      type: object
+      additionalProperties: false
+      required: [flags]
+      properties:
+        flags:
+          type: object
+          additionalProperties: {type: boolean}
+    RiteRequest:
+      type: object
+      additionalProperties: false
+      required: [purl, type]
+      properties:
+        purl: {type: string, maxLength: 300}
+        type: {const: reincarnate}
+    RitePrRequest:
+      type: object
+      additionalProperties: false
+      required: [confirm, planDigest]
+      properties:
+        confirm: {const: true}
+        planDigest: {type: string, pattern: "^[0-9a-f]{64}$"}
+    RiteFile:
+      type: object
+      additionalProperties: false
+      required: [path, status, additions, deletions, diff]
+      properties:
+        path: {type: string}
+        status: {const: modified}
+        additions: {type: integer, minimum: 0}
+        deletions: {type: integer, minimum: 0}
+        diff: {type: string}
+    RitePullRequest:
+      type: object
+      additionalProperties: false
+      required: [url, number, branch, draft]
+      properties:
+        url: {type: string}
+        number: {type: integer}
+        branch: {type: string}
+        draft: {const: true}
+    RitePlan:
+      type: object
+      additionalProperties: false
+      required: [riteId, type, status, class, effort, risk, package, repo, defaultBranch, alternative, files, lockfile, warnings, searchedFiles, prEligible, prBlockedReason, planDigest, pullRequest]
+      properties:
+        riteId: {type: string, pattern: "^[a-z2-7]{26}$"}
+        type: {const: reincarnate}
+        status: {enum: [PLANNED, PR_OPEN, PR_FAILED]}
+        class: {enum: [native, removal]}
+        effort: {enum: [S, M, L]}
+        risk: {enum: [low, medium, high]}
+        package: {type: string}
+        repo: {type: string}
+        defaultBranch: {type: string}
+        alternative:
+          type: object
+          additionalProperties: false
+          required: [replacement, note]
+          properties:
+            replacement: {type: string}
+            note: {type: string}
+        files:
+          type: array
+          items: {$ref: "#/components/schemas/RiteFile"}
+        lockfile:
+          type: object
+          additionalProperties: false
+          required: [mode, note]
+          properties:
+            mode: {enum: [edited, instructions, none]}
+            note: {type: string}
+        warnings:
+          type: array
+          items: {type: string}
+        searchedFiles: {type: integer, minimum: 0}
+        prEligible: {type: boolean}
+        prBlockedReason: {type: [string, "null"], enum: [REPO_NOT_ALLOWED, null]}
+        planDigest: {type: string, pattern: "^[0-9a-f]{64}$"}
+        pullRequest:
+          oneOf:
+            - {type: "null"}
+            - $ref: "#/components/schemas/RitePullRequest"
+    RitePrResult:
+      type: object
+      additionalProperties: false
+      required: [riteId, status, pullRequest]
+      properties:
+        riteId: {type: string}
+        status: {const: PR_OPEN}
+        pullRequest: {$ref: "#/components/schemas/RitePullRequest"}

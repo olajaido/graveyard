@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ComponentProps } from 'react';
+import type { ButtonHTMLAttributes, ComponentProps, Ref } from 'react';
 import { AppLink } from '@/components/layout/app-link';
 
 type Variant = 'primary' | 'secondary';
@@ -19,7 +19,11 @@ export function buttonClass(variant: Variant = 'primary', size: Size = 'normal')
   return `${BASE} ${VARIANT[variant]} ${SIZE[size]}`;
 }
 
-type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: Size };
+type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: Variant;
+  size?: Size;
+  ref?: Ref<HTMLButtonElement>;
+};
 
 /** A real `<button>`. Type defaults to `button`, so it never submits a form by accident. */
 export function Button({ variant, size, className, type = 'button', ...rest }: ButtonProps) {

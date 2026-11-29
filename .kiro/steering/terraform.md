@@ -55,7 +55,7 @@ fileMatchPattern: "infra/**"
 - `rites`: `secretsmanager:GetSecretValue` on GitHub App secret ARN only; Bedrock as above; S3 read/write `rites/*`.
 - No `*` resources except where AWS API requires it (document inline).
 - KMS key policy scoped to these roles only.
-- Workload boundaries: three per env (`graveyard-<env>-boundary` base, `-boundary-ai` for narrate, rites and seance, `-boundary-sfn` for the state machine role), each at most 5,000 characters; the env root chooses by role kind (amendment A8, `.kiro/specs/weekend-rites/iam-plan.md`).
+- Workload boundaries: three per env (`graveyard-<env>-boundary` base, `-boundary-ai` for the functions that call Bedrock (narrate, seance), `-boundary-sfn` for the state machine role), each at most 5,000 characters; the env root chooses by role kind (amendment A8, `.kiro/specs/weekend-rites/iam-plan.md`).
 - Every `aws_*` resource type used in `infra/` is listed in `infra/iam-audit.json` (CI guard `iam-audit`).
 
 ## Alarms (every one routed to an SNS topic)

@@ -107,3 +107,20 @@ T1 and T2 can proceed in parallel after T0. T4 to T6 are pure backend and can st
 - [ ] T15 — Monaco diff (bundled, lazy, no CDN, no CSP change unless a worker needs `worker-src blob:`; if it does, that is an `edge-site` change and a decision).
 - [ ] T16 — Signed-in owners (GitHub user-to-server sign-in, a push-permission check) so any installed repo can receive a PR. Needs a spec of its own (sessions, IDOR checks).
 - [ ] T17 — `requirements.txt` with hashes (compute from the PyPI JSON `digests`), PR labels, preview for repos without the app (reader token).
+
+## Implementation record: the smallest demoable path (branch `feat/rites-mvp`, 29 Nov 2026)
+
+Decision of the maintainer: freeze at 23:59 with a demoable Rites MVP, flag `rites` on in dev and off in prod. Built: T1 (flags), T2 (secret container and app ID), T4 to T9 in their smallest form, T11 (runbook `docs/runbooks/rites-setup.md`). The first MANUAL step is T3.2 and T3.3 (the secret value and the app ID); the commands are in the runbook.
+
+**Done**
+- Flags: `core/flags.py`, `flag_on`, `GET /v1/features`, nine SSM parameters (`flag_initial`: `rites` starts `on` in dev only, by a root expression that is the same text in both roots), `FeaturesProvider` in the web layout.
+- `backend/rites`: curated `alternatives.yaml` (`querystring`, `argparse`, `typed-ast`), `package.json` editor with the round-trip check, `package-lock.json` leaf removal (v2, v3), `requirements.txt` editor, call-site search, plan, PR body, GitHub client, `plan` and `open_pr` operations with every refusal of WR-PR-3 to WR-PR-9, idempotence, the two hourly limits and the static no-merge test.
+- Infra: `rites` module (base boundary: it calls no model), rites secret and app ID, `rites/` lifecycle rule, allow-list and limit parameters, api invoke grant, route throttles, api timeout 29 s.
+- Web: Last Rites panel on the certificate, modal (plan, diff table, tick, open draft PR, link, every refusal), patch download, features provider.
+
+**Deviations from the design (recorded in `openapi.yaml`)**
+- The plan route is `POST /v1/scans/{scanId}/rites` with the package URL in the body: API Gateway allows a greedy variable only as the last segment, so `/graves/{purl+}/rites` cannot exist.
+- The e18e dataset, licence and autopsy gate (RR-1 1, RR-2), and codemods (RR-3 call-site rewrites) are not built: the catalog holds packages whose replacement is a built-in or nothing (class `native` or `removal`), and a rite is refused (`CALL_SITES_FOUND`) while the repository imports the package. The haunted-house repo has no source files, so the demo needs no stubs (T10.1 is not needed for this path).
+- The diff is a table, as D-WR-5 decided; Monaco is deferred.
+
+**Deferred (not needed for the path)**: the e18e snapshot and `alternatives.yaml` for packages that are replaced by another package; the autopsy and licence gate of candidates; ast-grep and LibCST codemods and migration plans (RR-3, RR-4); pnpm, yarn, poetry and uv lockfile edits; `requirements.txt` with hashes; LLM candidates; per-repo `GET /v1/scans/{scanId}/rites/{riteId}`; rite cards for Seal and Necromancy in the modal; Playwright smoke for the modal (Vitest and axe cover it); the `GitHubRateLimitRemaining` alarm; signed-in owners; Monaco; PR labels. They stay in the list above (T13 to T17).

@@ -19,9 +19,12 @@ locals {
   partition  = "aws"
   # The env's workload boundary, made by the bootstrap root (INF-APPLY-7). Every workload role carries it (INF-APPLY-4).
   boundary_arn = "arn:${local.partition}:iam::${local.account_id}:policy/graveyard-ci/${local.name_prefix}-boundary"
-  # The state machine role carries the sfn boundary (amendment A8, weekend-rites T0.9). The ai boundary
-  # (graveyard-<env>-boundary-ai, for the narrate, rites and seance roles) is added here with the first role that needs it.
+  # The state machine role carries the sfn boundary. Every function that calls no model, the rites function included, carries the
+  # base boundary; the roles that call Bedrock (narrate, seance) will carry graveyard-<env>-boundary-ai (amendment A8).
   boundary_arn_sfn = "arn:${local.partition}:iam::${local.account_id}:policy/graveyard-ci/${local.name_prefix}-boundary-sfn"
+  # Feature flags that start on when the parameter is first created (weekend-rites WR-FLAG-2). Every flag but these starts off, and
+  # prod starts with none on: the maintainer turns a flag on there by hand when a feature is to be shown.
+  flag_initial = local.env == "prod" ? {} : { rites = "on" }
 }
 locals {
   # Names of the edge (spec infra-edge, EDGE-DNS-2). The same text in both roots; only local.env differs.

@@ -69,3 +69,39 @@ variable "noncurrent_version_days" {
   default     = 1
   description = "Days after which noncurrent object versions expire."
 }
+variable "flag_initial" {
+  type        = map(string)
+  default     = {}
+  description = "Initial value of a feature flag at creation, by name (weekend-rites WR-FLAG-2). Every flag not listed starts off. After creation the value belongs to the maintainer (put-parameter), so a later change here has no effect."
+  validation {
+    condition     = alltrue([for k, v in var.flag_initial : contains(["rites", "seal", "narrate", "report", "upload", "vigil", "seance", "necromancy", "vigil-schedule"], k) && contains(["on", "off"], v)])
+    error_message = "Use a known flag name with the value on or off."
+  }
+}
+variable "rites_allowed_repos" {
+  type        = string
+  default     = "olajaido/haunted-house"
+  description = "Comma-separated owner/name list of the repositories that may receive a draft pull request (WR-PR-3, decision D-WR-3). Public demo: the demo repository only."
+  validation {
+    condition     = alltrue([for r in split(",", var.rites_allowed_repos) : can(regex("^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$", trimspace(r)))])
+    error_message = "Give owner/name entries separated by commas."
+  }
+}
+variable "rites_pr_per_hour" {
+  type        = number
+  default     = 10
+  description = "Draft pull requests per hour over all repositories (RR-6)."
+  validation {
+    condition     = var.rites_pr_per_hour >= 1 && var.rites_pr_per_hour <= 100
+    error_message = "Use 1 to 100."
+  }
+}
+variable "rites_pr_per_repo_per_hour" {
+  type        = number
+  default     = 3
+  description = "Draft pull requests per hour for one repository."
+  validation {
+    condition     = var.rites_pr_per_repo_per_hour >= 1 && var.rites_pr_per_repo_per_hour <= 100
+    error_message = "Use 1 to 100."
+  }
+}
