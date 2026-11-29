@@ -54,3 +54,31 @@ class FakeTable:
 
     def put_autopsy(self, purl: str, doc: Mapping[str, Any]) -> None:
         self.autopsies[purl_key(purl)] = dict(doc)
+
+
+class FakeRiteTable:
+    """In-memory ``RiteTable``. ``limits`` counts uses per (key, window)."""
+
+    def __init__(self) -> None:
+        self.rites: dict[tuple[str, str], Doc] = {}
+        self.counts: dict[tuple[str, str], int] = {}
+
+    def put_rite(self, scan_id: str, rite_id: str, item: dict[str, Any]) -> bool:
+        current = self.rites.get((scan_id, rite_id))
+        if current is not None and current.get("status") == "PR_OPEN":
+            return False
+        self.rites[(scan_id, rite_id)] = dict(item)
+        return True
+
+    def get_rite(self, scan_id: str, rite_id: str) -> Doc | None:
+        return self.rites.get((scan_id, rite_id))
+
+    def update_rite(self, scan_id: str, rite_id: str, **attrs: Any) -> None:
+        self.rites[(scan_id, rite_id)].update(attrs)
+
+    def hit(self, key: str, window: str, limit: int) -> bool:
+        used = self.counts.get((key, window), 0)
+        if used >= limit:
+            return False
+        self.counts[(key, window)] = used + 1
+        return True

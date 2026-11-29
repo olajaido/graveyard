@@ -26,6 +26,27 @@ class SfnRunner:
         )
 
 
+class LambdaRites:
+    """Invokes the rites function through its live alias and returns its JSON reply."""
+
+    def __init__(self, client: Any, function_arn: str) -> None:
+        self._client = client
+        self._arn = function_arn
+
+    def invoke(self, payload: Mapping[str, Any]) -> Mapping[str, Any]:
+        response = self._client.invoke(
+            FunctionName=self._arn,
+            InvocationType="RequestResponse",
+            Payload=json.dumps(payload).encode(),
+        )
+        if response.get("FunctionError"):
+            raise RuntimeError("rites function error")
+        reply = json.loads(response["Payload"].read())
+        if not isinstance(reply, dict):
+            raise RuntimeError("rites reply")
+        return reply
+
+
 @functools.cache
 def deps() -> ApiDeps:
     import boto3
@@ -44,4 +65,7 @@ def deps() -> ApiDeps:
         param=param,
         now=time.time,
         random=secrets.token_bytes,
+        rites=LambdaRites(boto3.client("lambda"), arn)
+        if (arn := os.environ.get("RITES_FUNCTION_ARN"))
+        else None,
     )

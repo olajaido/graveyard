@@ -9,6 +9,11 @@ locals {
     { Sid = "Parameters", Effect = "Allow", Action = ["ssm:GetParameter", "ssm:GetParameters"], Resource = [var.ssm_parameter_arn_pattern] },
     { Sid = "Key", Effect = "Allow", Action = ["kms:Decrypt", "kms:GenerateDataKey"], Resource = [var.kms_key_arn] },
   ]
+  # The api invokes the rites function (request and response) through its live alias, and nothing else of it.
+  rites_statements = var.rites_function_alias_arn == "" ? [] : [
+    { Sid = "InvokeRites", Effect = "Allow", Action = ["lambda:InvokeFunction"], Resource = [var.rites_function_alias_arn] },
+  ]
+  rites_routes = [for r in var.routes : r if startswith(r, "POST /v1/scans/{scanId}/rites")]
 }
 module "fn" {
   source = "../lambda-function"
@@ -32,8 +37,9 @@ module "fn" {
     POWERTOOLS_SERVICE_NAME      = "graveyard"
     POWERTOOLS_METRICS_NAMESPACE = "Graveyard/${var.env}"
     LOG_LEVEL                    = "INFO"
+    RITES_FUNCTION_ARN           = var.rites_function_alias_arn
   }
-  statements         = local.statements
+  statements         = concat(local.statements, local.rites_statements)
   log_retention_days = var.log_retention_days
 }
 resource "aws_apigatewayv2_api" "http" {
@@ -56,7 +62,7 @@ resource "aws_apigatewayv2_integration" "api" {
   integration_method     = "POST"
   integration_uri        = module.fn.alias_invoke_arn
   payload_format_version = "2.0"
-  timeout_milliseconds   = 15000
+  timeout_milliseconds   = var.timeout * 1000
 }
 resource "aws_apigatewayv2_route" "route" {
   for_each  = toset(var.routes)
@@ -86,6 +92,14 @@ resource "aws_apigatewayv2_stage" "default" {
     route_key              = var.post_route_key
     throttling_burst_limit = var.post_burst_limit
     throttling_rate_limit  = var.post_rate_limit
+  }
+  dynamic "route_settings" {
+    for_each = toset(local.rites_routes)
+    content {
+      route_key              = route_settings.value
+      throttling_burst_limit = var.rites_burst_limit
+      throttling_rate_limit  = var.rites_rate_limit
+    }
   }
   # Access logging is off by default (variable access_logs_enabled, decision of 20 Nov 2026). The block is written only when on.
   dynamic "access_log_settings" {

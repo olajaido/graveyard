@@ -110,8 +110,8 @@ run "the_bucket_is_private_versioned_kms_encrypted_and_tls_only" {
 run "lifecycle_expires_scans_and_uploads_in_7_days_and_reports_in_30" {
   command = plan
   assert {
-    condition     = { for r in aws_s3_bucket_lifecycle_configuration.artefacts.rule : r.id => one(r.expiration).days if length(r.expiration) > 0 } == { "scans-7-days" = 7, "uploads-7-days" = 7, "reports-30-days" = 30 }
-    error_message = "scans/ and uploads/ 7 days, reports/ 30 days (SB-DATA-4)."
+    condition     = { for r in aws_s3_bucket_lifecycle_configuration.artefacts.rule : r.id => one(r.expiration).days if length(r.expiration) > 0 } == { "scans-7-days" = 7, "uploads-7-days" = 7, "rites-30-days" = 30, "reports-30-days" = 30 }
+    error_message = "scans/ and uploads/ 7 days, rites/ and reports/ 30 days (SB-DATA-4, weekend-rites)."
   }
   assert {
     condition     = [for r in aws_s3_bucket_lifecycle_configuration.artefacts.rule : one(r.noncurrent_version_expiration).noncurrent_days if length(r.noncurrent_version_expiration) > 0] == [1]
@@ -126,13 +126,16 @@ run "the_parameters_are_under_the_env_path_with_the_default_limits" {
   command = plan
   assert {
     condition = { for k, p in aws_ssm_parameter.config : p.name => p.value } == {
-      "/graveyard/dev/limits/max-services"       = "50"
-      "/graveyard/dev/limits/max-manifest-bytes" = "10485760"
-      "/graveyard/dev/limits/max-file-bytes"     = "5242880"
-      "/graveyard/dev/limits/max-purls"          = "2000"
-      "/graveyard/dev/sources/contact"           = "ops@example.org"
+      "/graveyard/dev/limits/max-services"        = "50"
+      "/graveyard/dev/limits/max-manifest-bytes"  = "10485760"
+      "/graveyard/dev/limits/max-file-bytes"      = "5242880"
+      "/graveyard/dev/limits/max-purls"           = "2000"
+      "/graveyard/dev/sources/contact"            = "ops@example.org"
+      "/graveyard/dev/rites/allowed-repos"        = "olajaido/haunted-house"
+      "/graveyard/dev/rites/pr-per-hour"          = "10"
+      "/graveyard/dev/rites/pr-per-repo-per-hour" = "3"
     }
-    error_message = "The limits and the contact are SSM parameters (SB-CFG-1)."
+    error_message = "The limits, the contact and the rites limits are SSM parameters (SB-CFG-1)."
   }
   assert {
     condition     = aws_ssm_parameter.kill_switch.name == "/graveyard/dev/kill-switch" && aws_ssm_parameter.kill_switch.value == "false"
@@ -160,4 +163,65 @@ run "a_prefix_of_another_project_is_rejected" {
     name_prefix = "other-dev"
   }
   expect_failures = [var.name_prefix]
+}
+run "the_nine_flags_start_off_and_the_maintainer_owns_the_value_after_creation" {
+  command = plan
+  assert {
+    condition     = toset(keys(aws_ssm_parameter.flag)) == toset(["rites", "seal", "narrate", "report", "upload", "vigil", "seance", "necromancy", "vigil-schedule"])
+    error_message = "One parameter per flag of backend/core/flags.py."
+  }
+  assert {
+    condition     = alltrue([for k, p in aws_ssm_parameter.flag : p.value == "off" && p.name == "/graveyard/dev/flags/${k}"])
+    error_message = "Every flag starts off under /graveyard/<env>/flags/<name>."
+  }
+  assert {
+    condition     = aws_ssm_parameter.rites_pr_enabled.name == "/graveyard/dev/rites/pr-enabled" && aws_ssm_parameter.rites_pr_enabled.value == "true"
+    error_message = "Pull requests are enabled by default and the maintainer can stop them."
+  }
+}
+run "a_flag_can_start_on_in_one_env_and_only_a_known_flag_is_accepted" {
+  command = plan
+  variables {
+    flag_initial = { rites = "on" }
+  }
+  assert {
+    condition     = aws_ssm_parameter.flag["rites"].value == "on" && aws_ssm_parameter.flag["seal"].value == "off"
+    error_message = "flag_initial sets the creation value of the named flag only."
+  }
+}
+run "an_unknown_flag_name_is_rejected" {
+  command = plan
+  variables {
+    flag_initial = { nope = "on" }
+  }
+  expect_failures = [var.flag_initial]
+}
+run "a_flag_value_other_than_on_or_off_is_rejected" {
+  command = plan
+  variables {
+    flag_initial = { rites = "true" }
+  }
+  expect_failures = [var.flag_initial]
+}
+run "the_rites_limits_and_allow_list_are_parameters_and_the_plans_expire_after_30_days" {
+  command = plan
+  assert {
+    condition = (
+      aws_ssm_parameter.config["rites/allowed-repos"].value == "olajaido/haunted-house" &&
+      aws_ssm_parameter.config["rites/pr-per-hour"].value == "10" &&
+      aws_ssm_parameter.config["rites/pr-per-repo-per-hour"].value == "3"
+    )
+    error_message = "Defaults: the demo repository only, 10 pull requests per hour, 3 per repository."
+  }
+  assert {
+    condition     = [for r in aws_s3_bucket_lifecycle_configuration.artefacts.rule : r.expiration[0].days if r.id == "rites-30-days"] == [30]
+    error_message = "rites/ expires after 30 days."
+  }
+}
+run "a_malformed_allow_list_is_rejected" {
+  command = plan
+  variables {
+    rites_allowed_repos = "https://github.com/a/b"
+  }
+  expect_failures = [var.rites_allowed_repos]
 }

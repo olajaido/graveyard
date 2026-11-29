@@ -269,7 +269,7 @@ class Runner(GuardCase):
         self.write("scripts/build/x.py", "x = 1\n")  # no pin file next to it
         self.write("backend/api/routes.py", 'ROUTES = ("GET /v1/a",)\n')
         self.write("infra/modules/api/variables.tf", 'default = ["GET /v1/b"]\n')
-        self.write("infra/modules/edge/main.tf", 'resource "aws_route53_zone" "z" {}\nresource "aws_cloudfront_distribution" "d" {\n  enabled = true\n}\n')
+        self.write("infra/modules/edge/main.tf", 'resource "aws_route53_zone" "z" {}\nresource "aws_cloudfront_distribution" "d" {\n  enabled = true\n}\nresource "aws_secretsmanager_secret_version" "v" {}\n')
         names = {f.check for f in self.findings()}
         self.assertEqual(names, set(guards.CHECKS))
 
@@ -422,5 +422,35 @@ class IamAudit(GuardCase):
         self.write("docs/x.tf", 'resource "aws_ses_email_identity" "e" {}\n')
         self.write("infra/modules/m/tests/x.tftest.hcl", 'resource "aws_ses_email_identity" "e" {}\n')
         self.assertEqual(self.findings("iam-audit"), [])
+class ManualValues(GuardCase):
+    GOOD = 'resource "aws_ssm_parameter" "app_id" {\n  name  = "/x/app-id"\n  type  = "String"\n  value = "UNSET"\n  lifecycle {\n    ignore_changes = [value]\n  }\n}\n'
+    def test_an_unset_parameter_that_ignores_its_value_passes(self) -> None:
+        self.write("infra/modules/m/main.tf", self.GOOD)
+        self.assertEqual(self.findings("manual-values"), [])
+    def test_an_unset_parameter_without_ignore_changes_fails(self) -> None:
+        self.write("infra/modules/m/main.tf", self.GOOD.replace("ignore_changes = [value]", "prevent_destroy = true"))
+        found = self.findings("manual-values")
+        self.assertEqual(len(found), 1)
+        self.assertIn("UNSET", found[0].reason)
+    def test_ignore_changes_of_another_attribute_is_not_enough(self) -> None:
+        self.write("infra/modules/m/main.tf", self.GOOD.replace("[value]", "[tags]"))
+        self.assertEqual(len(self.findings("manual-values")), 1)
+    def test_ignore_changes_with_several_attributes_passes(self) -> None:
+        self.write("infra/modules/m/main.tf", self.GOOD.replace("[value]", "[tags, value]"))
+        self.assertEqual(self.findings("manual-values"), [])
+    def test_a_parameter_with_a_real_value_needs_no_ignore(self) -> None:
+        self.write("infra/modules/m/main.tf", 'resource "aws_ssm_parameter" "limit" {\n  name  = "/x/limit"\n  type  = "String"\n  value = "50"\n}\n')
+        self.assertEqual(self.findings("manual-values"), [])
+    def test_only_the_unset_parameter_of_two_is_checked(self) -> None:
+        self.write("infra/modules/m/main.tf", self.GOOD.replace("ignore_changes = [value]", "x = 1") + 'resource "aws_ssm_parameter" "b" {\n  value = "1"\n}\n')
+        self.assertEqual([f.line for f in self.findings("manual-values")], [1])
+    def test_a_secret_version_resource_fails_anywhere_in_infra(self) -> None:
+        self.write("infra/envs/dev/main.tf", 'resource "aws_secretsmanager_secret_version" "v" {\n  secret_id = "x"\n}\n')
+        self.assertEqual(len(self.findings("manual-values")), 1)
+    def test_a_secret_container_alone_and_a_commented_version_pass(self) -> None:
+        self.write("infra/modules/m/main.tf", '# resource "aws_secretsmanager_secret_version" "v" {}\nresource "aws_secretsmanager_secret" "s" {\n  name = "graveyard/dev/github/rites"\n}\n')
+        self.assertEqual(self.findings("manual-values"), [])
+    def test_the_real_repository_passes(self) -> None:
+        self.assertEqual(guards.run(REPO_ROOT, ["manual-values"]), [])
 if __name__ == "__main__":
     unittest.main()

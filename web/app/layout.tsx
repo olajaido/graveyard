@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { MockBoot } from '@/components/layout/mock-boot';
 import { SkipLink } from '@/components/layout/skip-link';
+import { FeaturesProvider } from '@/lib/features/features';
 import { body, display, mono } from './fonts';
 import './globals.css';
 
@@ -17,8 +18,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className={`${display.variable} ${body.variable} ${mono.variable}`}>
       <body className="font-sans">
         <MockBoot>
-          <SkipLink />
-          {children}
+          <FeaturesProvider>
+            <SkipLink />
+            {children}
+          </FeaturesProvider>
         </MockBoot>
       </body>
     </html>

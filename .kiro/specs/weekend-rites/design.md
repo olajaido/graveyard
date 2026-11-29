@@ -24,7 +24,7 @@ Certificate (web) --flag rites--> Last Rites modal
    GET  /v1/rites/{riteId}                       -> api Lambda
                     |  lambda:InvokeFunction (live alias, request/response)
                     v
-              rites Lambda (role: ai boundary; secret: rites app key)
+              rites Lambda (role: base boundary; secret: rites app key)
                     |-- DynamoDB: RITE#, RL# counters
                     |-- S3 rites/<riteId>/plan.json (diff and file blobs, 30-day lifecycle)
                     |-- GitHub API (installation token: contents rw, pull requests rw, one repo)
@@ -214,7 +214,7 @@ Errors are RFC 9457 with a stable `code`. The api route guard (CI `api-routes`) 
 | `rites` (new) | The function `graveyard-<env>-rites` through `module.lambda_function` (arm64, 512 MB, 30 s timeout, reserved concurrency 5, `ai` boundary), its role policy per `iam-plan.md` §5, env `TABLE_NAME`, `BUCKET_NAME`, `RITES_SECRET_ID`, namespace `Graveyard/<env>`. Output: the live alias ARN. |
 | `api` (changed) | Role policy gains `lambda:InvokeFunction` on the rites alias; new routes; throttles; the env var `RITES_FUNCTION_ARN`. |
 | `observability` (changed, small) | `rites` joins `function_names` (errors and throttles alarms come free). |
-| Env roots (changed) | `local.boundary_arn_ai` and `_sfn`; the `rites` module call; the route list. |
+| Env roots (changed) | `local.boundary_arn_sfn`; the `rites` module call with the base boundary; the route list. |
 
 The 30 s Lambda timeout sits under the API's 29 s integration timeout for plan generation; a plan that needs more fails with `RITE_TIMEOUT` rather than hanging.
 

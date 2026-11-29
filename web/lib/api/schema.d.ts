@@ -72,6 +72,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/features": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Feature flags (weekend-rites WR-FLAG-4). A flag that cannot be read is false. */
+        get: operations["getFeatures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scans/{scanId}/rites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Plan a rite for one package of a scan. Writes nothing to GitHub.
+         * @description The PRD shows `POST /v1/scans/{scanId}/graves/{purl}/rites`. A greedy path variable (`{purl+}`) must be the last segment of an API Gateway route, so the package URL is sent in the body instead. Answers 404 while the flag `rites` is off.
+         */
+        post: operations["planRite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/scans/{scanId}/rites/{riteId}/pull-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open the draft pull request of a planned rite
+         * @description Needs `confirm: true` and the `planDigest` the user saw. Draft only, never merged, only for repositories on the allow-list where the Rites app is installed. The same call returns the same pull request. The PRD shows `POST /v1/rites/{riteId}/pull-request`; the scan id is part of the path so the rite is found by key.
+         */
+        post: operations["openRitePullRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -81,6 +138,8 @@ export interface components {
             title: string;
             status: number;
             detail: string;
+            /** @description A fixed machine-readable code of a rite refusal (`RiteErrorCode`). Absent on other problems. */
+            code?: components["schemas"]["RiteErrorCode"];
         };
         CreateScan: {
             source: {
@@ -277,6 +336,80 @@ export interface components {
             asOf: string;
             modelVersion: string;
         };
+        /**
+         * @description Fixed codes of a rite refusal (`rites/errors.py`). A test fails when this list and `CODES` differ.
+         * @enum {unknown}
+         */
+        RiteErrorCode: "INVALID_INPUT" | "NOT_FOUND" | "NO_ALTERNATIVE" | "NOT_DIRECT" | "APP_NOT_INSTALLED" | "REF_NOT_DEFAULT" | "UNSUPPORTED_FORMAT" | "CALL_SITES_FOUND" | "RITE_TOO_LARGE" | "RITE_TIMEOUT" | "REPO_NOT_ALLOWED" | "PR_DISABLED" | "PLAN_CHANGED" | "PLAN_STALE" | "BRANCH_CONFLICT" | "RATE_LIMITED" | "GITHUB_FAILED" | "INTERNAL";
+        Features: {
+            flags: {
+                [key: string]: boolean;
+            };
+        };
+        RiteRequest: {
+            purl: string;
+            /** @constant */
+            type: "reincarnate";
+        };
+        RitePrRequest: {
+            /** @constant */
+            confirm: true;
+            planDigest: string;
+        };
+        RiteFile: {
+            path: string;
+            /** @constant */
+            status: "modified";
+            additions: number;
+            deletions: number;
+            diff: string;
+        };
+        RitePullRequest: {
+            url: string;
+            number: number;
+            branch: string;
+            /** @constant */
+            draft: true;
+        };
+        RitePlan: {
+            riteId: string;
+            /** @constant */
+            type: "reincarnate";
+            /** @enum {unknown} */
+            status: "PLANNED" | "PR_OPEN" | "PR_FAILED";
+            /** @enum {unknown} */
+            class: "native" | "removal";
+            /** @enum {unknown} */
+            effort: "S" | "M" | "L";
+            /** @enum {unknown} */
+            risk: "low" | "medium" | "high";
+            package: string;
+            repo: string;
+            defaultBranch: string;
+            alternative: {
+                replacement: string;
+                note: string;
+            };
+            files: components["schemas"]["RiteFile"][];
+            lockfile: {
+                /** @enum {unknown} */
+                mode: "edited" | "instructions" | "none";
+                note: string;
+            };
+            warnings: string[];
+            searchedFiles: number;
+            prEligible: boolean;
+            /** @enum {string|null} */
+            prBlockedReason: "REPO_NOT_ALLOWED" | null;
+            planDigest: string;
+            pullRequest: null | components["schemas"]["RitePullRequest"];
+        };
+        RitePrResult: {
+            riteId: string;
+            /** @constant */
+            status: "PR_OPEN";
+            pullRequest: components["schemas"]["RitePullRequest"];
+        };
     };
     responses: {
         /** @description Problem details (RFC 9457) */
@@ -405,6 +538,90 @@ export interface operations {
             };
             400: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+        };
+    };
+    getFeatures: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The flags */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Features"];
+                };
+            };
+        };
+    };
+    planRite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scanId: components["parameters"]["ScanId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiteRequest"];
+            };
+        };
+        responses: {
+            /** @description The plan */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RitePlan"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+        };
+    };
+    openRitePullRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scanId: components["parameters"]["ScanId"];
+                riteId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RitePrRequest"];
+            };
+        };
+        responses: {
+            /** @description The pull request */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RitePrResult"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
         };
     };
 }

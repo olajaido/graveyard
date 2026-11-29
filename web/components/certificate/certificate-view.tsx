@@ -3,6 +3,7 @@ import { m, useReducedMotion } from 'framer-motion';
 import { useRef, type ReactNode } from 'react';
 import { BrandMark } from '@/components/art/brand-mark';
 import { WaxSeal, type SealTone } from '@/components/art/wax-seal';
+import { LastRitesPanel } from '@/components/rites/last-rites-panel';
 import { INK_CLASS } from '@/components/ui/state-styles';
 import type { Certificate, GraveSummary } from '@/lib/api/types';
 import { useFocusHeading, usePageTitle } from '@/lib/hooks/use-page';
@@ -148,6 +149,7 @@ export function CertificateView({
       <Descent certificate={c} repo={repo} graves={graves} />
       <EvidenceList certificate={c} />
       <EvidenceNotes warnings={c.warnings} asOf={formatDate(c.asOf) || null} />
+      <LastRitesPanel certificate={c} scanId={scanId} />
 
       <div className="flex flex-wrap items-end justify-between gap-4 border-t border-double border-paper-rule-strong pt-5">
         <span className="font-mono text-xs text-ink-muted">

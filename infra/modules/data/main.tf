@@ -61,12 +61,17 @@ locals {
     ]
   })
   parameters = {
-    "limits/max-services"       = tostring(var.limits.max_services)
-    "limits/max-manifest-bytes" = tostring(var.limits.max_manifest_bytes)
-    "limits/max-file-bytes"     = tostring(var.limits.max_file_bytes)
-    "limits/max-purls"          = tostring(var.limits.max_purls)
-    "sources/contact"           = var.contact
+    "limits/max-services"        = tostring(var.limits.max_services)
+    "limits/max-manifest-bytes"  = tostring(var.limits.max_manifest_bytes)
+    "limits/max-file-bytes"      = tostring(var.limits.max_file_bytes)
+    "limits/max-purls"           = tostring(var.limits.max_purls)
+    "sources/contact"            = var.contact
+    "rites/allowed-repos"        = var.rites_allowed_repos
+    "rites/pr-per-hour"          = tostring(var.rites_pr_per_hour)
+    "rites/pr-per-repo-per-hour" = tostring(var.rites_pr_per_repo_per_hour)
   }
+  # The feature flags of the three weekend specs (weekend-rites WR-FLAG-1). Keep in step with backend/core/flags.py (a test compares).
+  flag_names = ["rites", "seal", "narrate", "report", "upload", "vigil", "seance", "necromancy", "vigil-schedule"]
 }
 resource "aws_kms_key" "app" {
   description             = "${var.name_prefix} app key: table, artefacts and the reader secret"
@@ -192,6 +197,17 @@ resource "aws_s3_bucket_lifecycle_configuration" "artefacts" {
       days = 7
     }
   }
+  # rites/ holds the plan of a rite (the new text of the files it would change): expire with the rite item (weekend-rites).
+  rule {
+    id     = "rites-30-days"
+    status = "Enabled"
+    filter {
+      prefix = "rites/"
+    }
+    expiration {
+      days = 30
+    }
+  }
   rule {
     id     = "reports-30-days"
     status = "Enabled"
@@ -228,6 +244,28 @@ resource "aws_ssm_parameter" "kill_switch" {
   value = "false"
   # checkov:skip=CKV2_AWS_34:A flag, not a secret (security.md).
   # The kill switch is flipped by hand in an emergency (SB-API-8); Terraform must not set it back to false.
+  lifecycle {
+    ignore_changes = [value]
+  }
+}
+# Feature flags (weekend-rites WR-FLAG-2): off unless var.flag_initial says otherwise at creation. The maintainer flips one by hand
+# (put-parameter --overwrite), so Terraform must not set it back.
+resource "aws_ssm_parameter" "flag" {
+  for_each = toset(local.flag_names)
+  name     = "${local.ssm_prefix}/flags/${each.key}"
+  type     = "String"
+  value    = lookup(var.flag_initial, each.key, "off")
+  # checkov:skip=CKV2_AWS_34:A flag, not a secret (security.md).
+  lifecycle {
+    ignore_changes = [value]
+  }
+}
+# The maintainer's stop for pull requests while plans stay available (WR-PR-10). Flipped by hand; Terraform keeps its hands off.
+resource "aws_ssm_parameter" "rites_pr_enabled" {
+  name  = "${local.ssm_prefix}/rites/pr-enabled"
+  type  = "String"
+  value = "true"
+  # checkov:skip=CKV2_AWS_34:A flag, not a secret (security.md).
   lifecycle {
     ignore_changes = [value]
   }

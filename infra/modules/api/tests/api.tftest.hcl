@@ -24,11 +24,11 @@ variables {
   lambda_zip_path           = "tests/fixtures/lambda.zip"
   lambda_zip_sha256         = "9940df3df16c98c88fcc166e2fe9bd3fb6c2dc3c4e7b36254445ea3cae987a5d"
 }
-run "the_api_has_exactly_the_four_routes_and_one_proxy_integration" {
+run "the_api_has_exactly_the_seven_routes_and_one_proxy_integration" {
   command = plan
   assert {
-    condition     = toset([for r in aws_apigatewayv2_route.route : r.route_key]) == toset(["POST /v1/scans", "GET /v1/scans/{scanId}", "GET /v1/scans/{scanId}/graves", "GET /v1/scans/{scanId}/graves/{purl+}"])
-    error_message = "Four routes (SB-API-7)."
+    condition     = toset([for r in aws_apigatewayv2_route.route : r.route_key]) == toset(["POST /v1/scans", "GET /v1/scans/{scanId}", "GET /v1/scans/{scanId}/graves", "GET /v1/scans/{scanId}/graves/{purl+}", "GET /v1/features", "POST /v1/scans/{scanId}/rites", "POST /v1/scans/{scanId}/rites/{riteId}/pull-request"])
+    error_message = "The four scan routes (SB-API-7), the feature flags and the two rites routes."
   }
   assert {
     condition     = aws_apigatewayv2_integration.api.integration_type == "AWS_PROXY" && aws_apigatewayv2_integration.api.payload_format_version == "2.0"
@@ -42,11 +42,11 @@ run "the_api_has_exactly_the_four_routes_and_one_proxy_integration" {
 run "the_post_route_is_throttled_harder_than_the_default" {
   command = plan
   assert {
-    condition     = one(aws_apigatewayv2_stage.default.route_settings).route_key == "POST /v1/scans" && one(aws_apigatewayv2_stage.default.route_settings).throttling_rate_limit < one(aws_apigatewayv2_stage.default.default_route_settings).throttling_rate_limit
+    condition     = [for r in aws_apigatewayv2_stage.default.route_settings : r if r.route_key == "POST /v1/scans"][0].throttling_rate_limit < one(aws_apigatewayv2_stage.default.default_route_settings).throttling_rate_limit
     error_message = "POST /v1/scans has a lower rate than the default (SB-API-9)."
   }
   assert {
-    condition     = one(aws_apigatewayv2_stage.default.route_settings).throttling_burst_limit < one(aws_apigatewayv2_stage.default.default_route_settings).throttling_burst_limit
+    condition     = [for r in aws_apigatewayv2_stage.default.route_settings : r if r.route_key == "POST /v1/scans"][0].throttling_burst_limit < one(aws_apigatewayv2_stage.default.default_route_settings).throttling_burst_limit
     error_message = "And a lower burst."
   }
   assert {
@@ -184,7 +184,43 @@ run "throttling_and_default_route_settings_are_the_same_with_logging_off_or_on" 
     error_message = "Default throttling is unchanged by the logging switch."
   }
   assert {
-    condition     = one(aws_apigatewayv2_stage.default.route_settings).throttling_rate_limit == 2 && one(aws_apigatewayv2_stage.default.route_settings).throttling_burst_limit == 5
+    condition     = [for r in aws_apigatewayv2_stage.default.route_settings : r if r.route_key == "POST /v1/scans"][0].throttling_rate_limit == 2 && [for r in aws_apigatewayv2_stage.default.route_settings : r if r.route_key == "POST /v1/scans"][0].throttling_burst_limit == 5
     error_message = "POST throttling is unchanged by the logging switch."
+  }
+}
+run "the_rites_routes_are_throttled_and_the_api_may_invoke_the_rites_alias_only_when_it_is_given" {
+  command = plan
+  variables {
+    rites_function_alias_arn = "arn:aws:lambda:eu-west-2:123456789012:function:graveyard-dev-rites:live"
+  }
+  assert {
+    condition     = toset([for r in aws_apigatewayv2_stage.default.route_settings : r.route_key]) == toset(["POST /v1/scans", "POST /v1/scans/{scanId}/rites", "POST /v1/scans/{scanId}/rites/{riteId}/pull-request"])
+    error_message = "The two rites routes get their own throttle next to the scan route."
+  }
+  assert {
+    condition     = alltrue([for r in aws_apigatewayv2_stage.default.route_settings : r.route_key == "POST /v1/scans" || (r.throttling_rate_limit == 1 && r.throttling_burst_limit == 3)])
+    error_message = "A rites route: 1 request per second, burst 3."
+  }
+  assert {
+    condition     = [for s in jsondecode(module.fn.role_policy_json).Statement : s if s.Sid == "InvokeRites"] == [{ Sid = "InvokeRites", Effect = "Allow", Action = ["lambda:InvokeFunction"], Resource = ["arn:aws:lambda:eu-west-2:123456789012:function:graveyard-dev-rites:live"] }]
+    error_message = "The api may invoke the rites alias and nothing else of it."
+  }
+  assert {
+    condition     = module.fn.environment["RITES_FUNCTION_ARN"] == "arn:aws:lambda:eu-west-2:123456789012:function:graveyard-dev-rites:live"
+    error_message = "The function knows the alias ARN (a name, not a secret)."
+  }
+}
+run "without_the_rites_alias_the_api_has_no_invoke_permission_and_no_arn" {
+  command = plan
+  assert {
+    condition     = length([for s in jsondecode(module.fn.role_policy_json).Statement : s if s.Sid == "InvokeRites"]) == 0 && module.fn.environment["RITES_FUNCTION_ARN"] == ""
+    error_message = "No alias, no grant."
+  }
+}
+run "the_integration_waits_as_long_as_the_function_and_not_longer_than_an_http_api_allows" {
+  command = plan
+  assert {
+    condition     = aws_apigatewayv2_integration.api.timeout_milliseconds == 29000
+    error_message = "29 s: the rites routes wait for the rites function."
   }
 }

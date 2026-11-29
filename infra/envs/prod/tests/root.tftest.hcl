@@ -35,6 +35,13 @@ override_resource {
   }
 }
 override_resource {
+  target          = module.github_app.aws_secretsmanager_secret.rites
+  override_during = plan
+  values = {
+    arn = "arn:aws:secretsmanager:eu-west-2:123456789012:secret:graveyard/prod/github/rites-GhIjKl"
+  }
+}
+override_resource {
   target          = module.api.aws_apigatewayv2_api.http
   override_during = plan
   values = {
@@ -201,5 +208,21 @@ run "the_alarms_and_the_topic_are_in_the_env" {
   assert {
     condition     = output.edge_alerts_topic_arn == "arn:aws:sns:us-east-1:123456789012:graveyard-prod-edge-alerts" && toset(module.edge_alarms.alarm_names) == toset(["graveyard-prod-cdn-site-5xx", "graveyard-prod-cdn-api-5xx"])
     error_message = "The edge topic and the two alarm names."
+  }
+}
+
+run "the_rites_role_carries_the_base_boundary_and_the_rites_flag_starts_off_here" {
+  command = plan
+  assert {
+    condition     = module.rites.role_boundary_arn == "arn:aws:iam::123456789012:policy/graveyard-ci/graveyard-prod-boundary"
+    error_message = "The rites role carries the base boundary: it calls no model, so it needs nothing of the ai boundary (least privilege, amendment A8, WR-IAM-7)."
+  }
+  assert {
+    condition     = module.data.flag_values["rites"] == "off" && alltrue([for k, v in module.data.flag_values : v == "off" || k == "rites"])
+    error_message = "Only the rites flag can start on, and only in dev; every other flag starts off."
+  }
+  assert {
+    condition     = module.rites.alias_arn == "arn:aws:lambda:eu-west-2:123456789012:function:graveyard-prod-rites:live"
+    error_message = "The api invokes the live alias of the rites function."
   }
 }

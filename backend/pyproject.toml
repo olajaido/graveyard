@@ -39,7 +39,7 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["core", "sources", "cli", "mcp_server", "exhume", "scan", "workflow", "api"]
+packages = ["core", "sources", "cli", "mcp_server", "exhume", "scan", "workflow", "api", "rites"]
 exclude = ["**/tests/**", "**/__pycache__/**"]
 
 # The backend is installed as a package so that the graveyard console script exists; core/, sources/, cli/ and mcp_server/ are the wheel's top-level packages.
@@ -52,7 +52,7 @@ markers = [
     "property: Hypothesis property-based tests",
     "syft: contract tests that run the real Syft 1.56.0 binary (skipped when it is not found)",
 ]
-testpaths = ["core", "sources", "cli", "mcp_server", "exhume", "scan", "workflow", "api", "eval", "tests"]
+testpaths = ["core", "sources", "cli", "mcp_server", "exhume", "scan", "workflow", "api", "rites", "eval", "tests"]
 pythonpath = ["."]
 
 [tool.ruff]
@@ -64,12 +64,12 @@ extend-exclude = [".venv", ".mypy_cache", ".ruff_cache"]
 select = ["E", "F", "I", "UP", "B", "SIM"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["core", "sources", "cli", "mcp_server", "exhume", "scan", "workflow", "api", "eval"]
+known-first-party = ["core", "sources", "cli", "mcp_server", "exhume", "scan", "workflow", "api", "rites", "eval"]
 
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["core", "sources", "cli", "mcp_server", "exhume", "scan", "workflow", "api", "eval"]
+files = ["core", "sources", "cli", "mcp_server", "exhume", "scan", "workflow", "api", "rites", "eval"]
 
 [[tool.mypy.overrides]]
 module = ["boto3", "boto3.*", "botocore", "botocore.*", "aws_xray_sdk", "aws_xray_sdk.*"]

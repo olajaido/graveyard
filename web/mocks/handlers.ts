@@ -1,5 +1,5 @@
 import { delay, http, HttpResponse, type HttpHandler } from 'msw';
-import type { Certificate, GraveSummary, Scan } from '@/lib/api/types';
+import type { Certificate, GraveSummary, RitePlan, Scan } from '@/lib/api/types';
 import { SCAN_ID_PATTERN } from '@/lib/model/route';
 import {
   hauntedGraves,
@@ -8,6 +8,7 @@ import {
   lodashCertificate,
 } from './fixtures/haunted-house';
 import { minimalCertificate } from './fixtures/builders';
+import { PR_URL, ritePlan } from './fixtures/rites';
 
 /** What a scan answers to successive reads: each read takes the next entry and the last one repeats. */
 export type Script = Scan[];
@@ -27,6 +28,13 @@ export interface MockOptions {
   networkError?: (method: string, pathname: string) => boolean;
   /** A pause before every answer, in ms. */
   delayMs?: number;
+  /** The feature flags `GET /v1/features` returns. Every flag not listed is off. */
+  flags?: Record<string, boolean>;
+  /** The plan `POST /v1/scans/{id}/rites` returns. Default: the querystring rite on the demo repository. */
+  ritePlan?: RitePlan;
+  /** Refuse the plan with this problem, or the pull request with `prError`. */
+  riteError?: { status: number; code: string };
+  prError?: { status: number; code: string };
 }
 
 export interface MockApi {
@@ -35,16 +43,35 @@ export interface MockApi {
   calls: string[];
   /** The repos posted. */
   posted: string[];
+  /** The JSON bodies posted to the rites routes, in order. */
+  riteBodies: unknown[];
   /** How many times each scan was read. */
   reads: Record<string, number>;
   reset(): void;
 }
 
-const problem = (status: number, detail: string) =>
+const problem = (status: number, detail: string, code?: string) =>
   HttpResponse.json(
-    { type: 'about:blank', title: status === 404 ? 'Not found' : 'Error', status, detail },
+    {
+      type: 'about:blank',
+      title: status === 404 ? 'Not found' : 'Error',
+      status,
+      detail,
+      ...(code ? { code } : {}),
+    },
     { status, headers: { 'content-type': 'application/problem+json' } },
   );
+const FLAG_NAMES = [
+  'rites',
+  'seal',
+  'narrate',
+  'report',
+  'upload',
+  'vigil',
+  'seance',
+  'necromancy',
+  'vigil-schedule',
+];
 
 /** The default world: one finished scan, olajaido/haunted-house, with its real graves and one real certificate. */
 export function defaultWorld(): Required<Pick<MockOptions, 'scans' | 'graves' | 'certificates'>> {
@@ -64,15 +91,48 @@ export function createMockApi(options: MockOptions = {}): MockApi {
     handlers: [],
     calls: [],
     posted: [],
+    riteBodies: [],
     reads: {},
     reset() {
       api.calls.length = 0;
       api.posted.length = 0;
+      api.riteBodies.length = 0;
       for (const k of Object.keys(api.reads)) delete api.reads[k];
     },
   };
 
   api.handlers = [
+    http.get(/\/v1\/features$/, () => {
+      api.calls.push('GET /v1/features');
+      return HttpResponse.json({
+        flags: Object.fromEntries(FLAG_NAMES.map((n) => [n, options.flags?.[n] === true])),
+      });
+    }),
+    http.post(/\/v1\/scans\/[^/]+\/rites$/, async ({ request }) => {
+      api.calls.push(`POST ${new URL(request.url).pathname}`);
+      api.riteBodies.push(await request.clone().json());
+      if (options.delayMs) await delay(options.delayMs);
+      if (options.riteError)
+        return problem(options.riteError.status, 'refused', options.riteError.code);
+      return HttpResponse.json(options.ritePlan ?? ritePlan);
+    }),
+    http.post(/\/v1\/scans\/[^/]+\/rites\/[^/]+\/pull-request$/, async ({ request }) => {
+      api.calls.push(`POST ${new URL(request.url).pathname}`);
+      api.riteBodies.push(await request.clone().json());
+      if (options.delayMs) await delay(options.delayMs);
+      if (options.prError) return problem(options.prError.status, 'refused', options.prError.code);
+      const plan = options.ritePlan ?? ritePlan;
+      return HttpResponse.json({
+        riteId: plan.riteId,
+        status: 'PR_OPEN',
+        pullRequest: {
+          url: PR_URL,
+          number: 7,
+          branch: 'graveyard/reincarnate/querystring-abcdefgh',
+          draft: true,
+        },
+      });
+    }),
     http.all(/\/v1\/scans(\/|$)/, async ({ request }) => {
       const url = new URL(request.url);
       const method = request.method;

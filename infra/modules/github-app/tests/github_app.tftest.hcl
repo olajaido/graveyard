@@ -32,3 +32,22 @@ run "prod_follows_the_env" {
     error_message = "graveyard/prod/github/reader."
   }
 }
+
+# Terraform makes the container and the UNSET placeholder only. That the placeholder is never overwritten (lifecycle ignore_changes on
+# value) and that no aws_secretsmanager_secret_version exists anywhere is checked by the guard `manual-values` (scripts/ci/guards.py),
+# because terraform test cannot read a lifecycle block or list the resource types of a module.
+run "the_rites_secret_is_its_own_empty_container_and_the_app_id_starts_unset" {
+  command = plan
+  assert {
+    condition     = aws_secretsmanager_secret.rites.name == "graveyard/dev/github/rites" && aws_secretsmanager_secret.rites.name != aws_secretsmanager_secret.reader.name
+    error_message = "graveyard/<env>/github/rites, separate from the reader (WR-GH-5)."
+  }
+  assert {
+    condition     = aws_ssm_parameter.rites_app_id.name == "/graveyard/dev/github/rites/app-id" && aws_ssm_parameter.rites_app_id.value == "UNSET"
+    error_message = "The rites app ID is a parameter, UNSET until set by hand; there is no installation ID parameter."
+  }
+  assert {
+    condition     = !contains(keys(aws_ssm_parameter.identifier), "rites")
+    error_message = "The reader identifiers are not shared with the rites app."
+  }
+}

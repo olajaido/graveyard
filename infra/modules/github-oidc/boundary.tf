@@ -1,7 +1,7 @@
 # Workload boundaries (INF-APPLY-7, INF-SHARED-1..4, design 5.2.6, amendment A8 of 28 Nov 2026, spec weekend-rites T0).
 # Three per env, all on the CI path. A role carries exactly one, chosen by its kind in the env root:
-#   base: every workload role that calls neither a model nor the log-delivery APIs (api, task functions, canary, watch, scheduler).
-#   ai:   the roles that call Bedrock (narrate, rites, seance). Holds exception E5 and ApplyGuardrail.
+#   base: every workload role that calls neither a model nor the log-delivery APIs (api, task functions, rites, canary, watch, scheduler).
+#   ai:   the roles that call Bedrock (narrate, seance; rites if it ever does). Holds exception E5 and ApplyGuardrail.
 #   sfn:  the state machine role. Holds exception E10.
 # A boundary only caps: each role still gets its own narrower policy (PRD 13.2). Write actions are limited to the env's names
 # and paths or the Project and Env tags; the exceptions that AWS cannot scope (E1, E2, E3, E5, E10) are listed as Exception*.

@@ -83,6 +83,9 @@ variable "routes" {
     "GET /v1/scans/{scanId}",
     "GET /v1/scans/{scanId}/graves",
     "GET /v1/scans/{scanId}/graves/{purl+}",
+    "GET /v1/features",
+    "POST /v1/scans/{scanId}/rites",
+    "POST /v1/scans/{scanId}/rites/{riteId}/pull-request",
   ]
   description = "Route keys of the API (SB-API-7). They equal backend/api/routes.py ROUTES and the paths of backend/api/openapi.yaml; the CI guard api-routes compares them."
 }
@@ -98,8 +101,12 @@ variable "memory_size" {
 }
 variable "timeout" {
   type        = number
-  default     = 15
-  description = "Timeout of the api function in seconds."
+  default     = 29
+  description = "Timeout of the api function in seconds, and of the API Gateway integration (weekend-rites: the rites routes wait for the rites function, which needs up to 25 s). HTTP APIs allow at most 30 s."
+  validation {
+    condition     = var.timeout >= 1 && var.timeout <= 29
+    error_message = "Use 1 to 29 seconds."
+  }
 }
 variable "reserved_concurrency" {
   type        = number
@@ -144,4 +151,19 @@ variable "log_retention_days" {
   type        = number
   default     = 30
   description = "Retention of the function and access log groups."
+}
+variable "rites_function_alias_arn" {
+  type        = string
+  default     = ""
+  description = "ARN of the live alias of the rites function. Empty means no rites: the api then has no permission to invoke it and no RITES_FUNCTION_ARN, so the rites routes answer 404."
+}
+variable "rites_rate_limit" {
+  type        = number
+  default     = 1
+  description = "Steady requests per second for each rites route (weekend-rites design 8)."
+}
+variable "rites_burst_limit" {
+  type        = number
+  default     = 3
+  description = "Burst for each rites route."
 }

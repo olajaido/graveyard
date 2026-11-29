@@ -10,6 +10,8 @@ Checks (each one is a subcommand; `all` is the default):
   module-policies   no data source in a module and no aws_iam_policy_document in infra/
   route53-zone      no aws_route53_zone resource or data source in infra/: the hosted zone is made by hand (infra-edge EDGE-DNS-1)
   distribution-acl  every aws_cloudfront_distribution sets web_acl_id (null is allowed, omitting it is not; infra-edge EDGE-WAF-1)
+  manual-values     a value that a person puts in by hand is never written by Terraform: no aws_secretsmanager_secret_version, and
+                    every aws_ssm_parameter whose value is "UNSET" ignores changes to its value (weekend-rites WR-GH-3, WR-GH-4)
   iam-audit         every aws_* resource type under infra/modules, infra/envs and infra/bootstrap is in infra/iam-audit.json with a
                     covering policy statement and the state applied or documented (weekend-rites WR-IAM-5; a planned entry does not count)
 
@@ -312,6 +314,32 @@ def check_api_routes(files: Files) -> List[Finding]:
     return [Finding("api-routes", "infra/modules/api/variables.tf", 1, f"route keys differ from backend/api/routes.py: {differ}")]
 
 
+SECRET_VERSION = re.compile(r'^\s*resource\s+"aws_secretsmanager_secret_version"')
+SSM_BLOCK = re.compile(r'^\s*resource\s+"aws_ssm_parameter"\s+"([^"]+)"')
+UNSET_VALUE = re.compile(r'^\s*value\s*=\s*"UNSET"\s*$')
+IGNORE_VALUE = re.compile(r"ignore_changes\s*=\s*\[[^\]]*\bvalue\b[^\]]*\]")
+def check_manual_values(files: Files) -> List[Finding]:
+    """Terraform makes the empty container of a secret and the ``UNSET`` placeholder of an identifier; a person sets both (MANUAL)."""
+    found: List[Finding] = []
+    for path, text in sorted(files.items()):
+        if not path.startswith("infra/") or not path.endswith(".tf") or "/.terraform/" in path:
+            continue
+        lines = _strip_block_comments(text).splitlines()
+        for number, line in enumerate(lines, 1):
+            code = strip_comment(line)
+            if SECRET_VERSION.match(code):
+                found.append(Finding("manual-values", path, number, "aws_secretsmanager_secret_version would write a secret value; a person puts the value in by hand"))
+            if SSM_BLOCK.match(code) is None:
+                continue
+            depth, end = 0, number - 1
+            for end in range(number - 1, len(lines)):
+                depth += strip_comment(lines[end]).count("{") - strip_comment(lines[end]).count("}")
+                if depth <= 0:
+                    break
+            block = [strip_comment(x) for x in lines[number - 1 : end + 1]]
+            if any(UNSET_VALUE.match(x) for x in block) and not IGNORE_VALUE.search(" ".join(block)):
+                found.append(Finding("manual-values", path, number, "an aws_ssm_parameter set to UNSET must have lifecycle { ignore_changes = [value] }, or Terraform would overwrite the value a person set"))
+    return found
 AUDIT_FILE = "infra/iam-audit.json"
 AUDIT_SCAN_PREFIXES = ("infra/modules/", "infra/envs/", "infra/bootstrap/")
 AWS_RESOURCE = re.compile(r'^\s*resource\s+"(aws_[a-z0-9_]+)"')
@@ -354,6 +382,7 @@ CHECKS: Dict[str, Callable[[Files], List[Finding]]] = {
     "build-pins": check_build_pins,
     "api-routes": check_api_routes,
     "iam-audit": check_iam_audit,
+    "manual-values": check_manual_values,
 }
 
 
