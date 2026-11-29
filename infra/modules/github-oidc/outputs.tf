@@ -14,8 +14,8 @@ output "apply_role_arns" {
 }
 
 output "boundary_arns" {
-  description = "ARNs of the workload permissions boundaries, by env. Every workload role of an env must carry its env's boundary."
-  value       = local.boundary_arn
+  description = "ARNs of the three workload permissions boundaries (base, ai, sfn), by env. Every workload role of an env carries exactly one of its env's three, chosen by the role's kind (iam-plan.md 3.3)."
+  value       = local.boundary_arns
 }
 
 output "plan_role_name" {

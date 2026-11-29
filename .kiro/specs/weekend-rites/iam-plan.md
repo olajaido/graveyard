@@ -8,18 +8,18 @@
 
 1. **The CI plan and apply roles need no new Allow statement for any of the three specs.** Every Terraform resource type the features add is already covered by an existing Sid, except four groups that have never been applied (Bedrock guardrail, EventBridge Scheduler, CloudWatch dashboard, S3 CORS). Those four are documented in §4 with the source that backs each action and a one-line fix if the first apply disagrees. One cheap insurance addition is proposed (`cloudwatch:ListDashboards` on `*`, metadata only).
 2. **Only the apply roles' `iam` policy changes** (the boundary condition on `iam:CreateRole` becomes a list of three ARNs, about +170 characters).
-3. **The workload boundary needs no new action, but it cannot take any addition today** (60 characters spare in prod, 78 in dev). A single boundary, compacted as far as safely possible, reaches 5,441/5,459 characters (about 700 spare, 11%). Splitting it into three boundaries (`base`, `ai`, `sfn`) gives 2,909, 4,464 and 2,995 characters in dev (margins 3,235, 1,680 and 3,149) and also removes Bedrock and log-delivery rights from roles that never need them. Decision **D-IAM-1** below recommends the split.
+3. **The workload boundary needs no new action, but it cannot take any addition today** (60 characters spare in prod, 78 in dev). A single boundary, compacted as far as safely possible, reaches 5,441/5,459 characters (about 700 spare, 11%). Splitting it into three boundaries (`base`, `ai`, `sfn`) gives 2,918, 4,500 and 3,004 characters in dev (measured by `terraform test` on the built policies; margins 3,226, 1,644 and 3,140) and also removes Bedrock and log-delivery rights from roles that never need them. Decision **D-IAM-1** below recommends the split.
 4. **Role policies (the grant) need no bootstrap.** The apply roles already create workload roles and write their inline policies (`ManageWorkloadRoles`). Only the boundary (the ceiling) and the apply roles' own policies live in the bootstrap.
 5. **Three features were deliberately designed to avoid new IAM** (§6): guardrail on the Classic tier, a Lambda canary instead of CloudWatch Synthetics, and a report returned inline instead of through presigned S3 GET. Each has a "beyond the MVP" path with its exact IAM cost.
-6. **Expected bootstrap plan: 4 to add, 4 to change, 0 to destroy** (§7).
+6. **Expected bootstrap plan: 4 to add, 7 to change, 0 to destroy** (§7; 4 to change without D-IAM-6).
 
 ## 2. Decisions for the maintainer
 
 | ID | Decision | Recommendation | Alternative and its cost |
 |----|----------|----------------|--------------------------|
-| D-IAM-1 | Split the workload boundary into `graveyard-<env>-boundary` (base), `-boundary-ai`, `-boundary-sfn`. | **Split.** Largest policy 4,475 characters (27% spare). A role cannot have two boundaries, so the split is by role kind. Roles: `ai` = narrate, rites, seance; `sfn` = the state machine role; `base` = everything else. | **Single compacted boundary:** merge the two E5 model statements, drop streaming, merge E1/E2 and the two States statements, use a profile pattern in the region-deny exemption: 5,441 dev / 5,459 prod, about 700 spare. It fits everything in this plan but one later addition of about 250 characters (for example a guardrail profile) would use a third of the margin. |
+| D-IAM-1 | Split the workload boundary into `graveyard-<env>-boundary` (base), `-boundary-ai`, `-boundary-sfn`. | **Split.** Largest policy 4,511 characters (26% spare). A role cannot have two boundaries, so the split is by role kind. Roles: `ai` = narrate, rites, seance; `sfn` = the state machine role; `base` = everything else. | **Single compacted boundary:** merge the two E5 model statements, drop streaming, merge E1/E2 and the two States statements, use a profile pattern in the region-deny exemption: 5,441 dev / 5,459 prod, about 700 spare. It fits everything in this plan but one later addition of about 250 characters (for example a guardrail profile) would use a third of the margin. |
 | D-IAM-2 | Remove `bedrock:InvokeModelWithResponseStream` from every boundary statement (no streaming, requirement 4). | Remove. It is a narrowing; no code path streams (Converse, not ConverseStream). | Keep it: costs about 120 characters and keeps a streaming path open that nothing uses. |
-| D-IAM-3 | Region-deny exemption for `bedrock:InvokeModel` uses `StringNotLike` on `arn:...:inference-profile/eu.anthropic.claude-*` instead of listing both profile ARNs. | Use the pattern in the `ai` boundary. The Allow statements still pin the two exact profile ARNs and the 14 exact model ARNs, so effective access does not change; only the Deny's exemption is shorter. | Keep both ARNs (about 85 characters more). |
+| D-IAM-3 | Region-deny exemption for `bedrock:InvokeModel` uses `ArnNotLike` on `arn:...:inference-profile/eu.anthropic.claude-*` (first written as `StringNotLike`; Access Analyzer reported SECURITY_WARNING STRING_LIKE_OPERATOR_WITH_ARN_CONDITION_KEYS on 28 Nov 2026, so the ARN operator is used and a test forbids String*Like on any key ending in Arn or ARN) instead of listing both profile ARNs. | Use the pattern in the `ai` boundary. The Allow statements still pin the two exact profile ARNs and the 14 exact model ARNs, so effective access does not change; only the Deny's exemption is shorter. | Keep both ARNs (about 85 characters more). |
 | D-IAM-4 | Guardrail tier. | **Classic**, no customer-managed key, no guardrail profile. | **Standard** tier needs cross-Region guardrail inference. `ApplyGuardrail` is then authorised on `guardrail-profile/eu.guardrail.v1:0` in each destination Region (docs: "Permissions for using cross-Region inference with Amazon Bedrock Guardrails"), which collides with the boundary's region deny exactly as V20 did for models. It would need a second carve-out in the `ai` boundary (about 450 characters) and a maintainer decision on the region deny. Not needed for English prompt-attack filtering. |
 | D-IAM-5 | Monitoring canary. | **A Lambda canary on EventBridge Scheduler** (`graveyard-<env>-canary`), alarm on a custom metric. | **CloudWatch Synthetics** (PRD §12). Synthetics creates a Lambda function named `cwsyn-<canary>-<id>` and uses Lambda layers on the caller's behalf. Neither name matches `function:graveyard-<env>-*`, so it needs new Lambda statements on `cwsyn-graveyard-<env>-*`, `lambda:GetLayerVersion` on an AWS-owned layer, a canary artefact bucket and a canary execution role. That is a second bootstrap, and it cannot be verified without AWS. Listed as beyond the MVP (§6). |
 | D-IAM-6 | Insurance: add `cloudwatch:ListDashboards` to `star_reads.ops`. | Add (names only, no data). Precedent: infra-edge added two such reads before its first apply. | Omit and risk a second bootstrap if the provider lists first. |
@@ -50,9 +50,9 @@ Statements are shown by Sid. `E1E2` merges the two X-Ray exceptions (same resour
 |--------|----:|-----:|--------------------|
 | Today's single boundary | 6,066 | 6,084 | 78 / 60 |
 | Option A: one boundary, compacted (no streaming, merges, pattern exemption) | 5,441 | 5,459 | 703 / 685 |
-| **Option B: `base`** | 2,909 | 2,924 | 3,235 / 3,220 |
-| **Option B: `ai`** | 4,464 | 4,475 | 1,680 / 1,669 |
-| **Option B: `sfn`** | 2,995 | 3,010 | 3,149 / 3,134 |
+| **Option B: `base`** | 2,918 | 2,933 | 3,226 / 3,211 |
+| **Option B: `ai`** | 4,500 | 4,511 | 1,644 / 1,633 |
+| **Option B: `sfn`** | 3,004 | 3,019 | 3,140 / 3,125 |
 
 The `ai` boundary is the largest, and it holds 14 model ARNs (about 870 characters). If the maintainer later accepts `arn:aws:bedrock:eu-*::foundation-model/<model>` (PRD §13.2's own wording; E5 was narrowed on 18 Nov), it drops by about 800 characters. This plan does not assume that.
 
@@ -148,7 +148,7 @@ Created by the env roots through `module.lambda_function`. Each role gets: its o
 4. `outputs.tf`: `boundary_arns = { base, ai, sfn }` per env.
 5. Tests and the audit file (`infra/iam-audit.json`) and its guard.
 
-**Expected plan (counts only; report these, no account IDs):** 4 to add (`graveyard-dev-boundary-ai`, `graveyard-dev-boundary-sfn`, and the two for prod), 4 to change (`graveyard-dev-boundary`, `graveyard-prod-boundary`, `graveyard-dev-apply-iam`, `graveyard-prod-apply-iam`), 0 to destroy. Also changed if D-IAM-6 is accepted: `graveyard-plan-read-ops`, `graveyard-dev-apply-ops`, `graveyard-prod-apply-ops` (3 more changes, 7 in total). Any other line in the plan is a finding: stop and send it to the agent.
+**Expected plan (counts only; report these, no account IDs):** 4 to add (`graveyard-dev-boundary-ai`, `graveyard-dev-boundary-sfn`, and the two for prod), 7 to change (`graveyard-dev-boundary`, `graveyard-prod-boundary`, `graveyard-dev-apply-iam`, `graveyard-prod-apply-iam`, and, because D-IAM-6 is approved, `graveyard-plan-read-ops`, `graveyard-dev-apply-ops`, `graveyard-prod-apply-ops`), 0 to destroy. Without D-IAM-6 it would be 4 / 4 / 0. Any other line in the plan is a finding: stop and send it to the agent.
 
 **Checks before the apply:** the runbook's Access Analyzer validation (V9) on the five changed or new policies; the sizes printed by `terraform test` match §3.2; the `ai` boundary names exactly the two profile ARNs and 14 model ARNs.
 
@@ -169,7 +169,7 @@ Created by the env roots through `module.lambda_function`. Each role gets: its o
 
 | ID | Question | How | Owner | Status |
 |----|----------|-----|-------|--------|
-| V-IAM-1 | The three-boundary sizes and the merged statements match §3.2. | `terraform test` in `github-oidc` (mocked provider); the computation script in this session reproduced 6,066 and 6,084 before any change. | agent (T0.2) | open |
+| V-IAM-1 | The three-boundary sizes and the merged statements match §3.2. | `terraform test` in `github-oidc` (mocked provider) pins the exact sizes; the computation script reproduced 6,066 and 6,084 before any change. | agent (T0.2, T0.4) | **closed 28 Nov 2026** (106 tests pass) |
 | V-IAM-2 | `CreateGuardrail` is authorised on `*` with request tags (no `guardrail` resource type for create). | SAR, Amazon Bedrock, read 28 Nov 2026. First dev apply. | agent (done for docs), maintainer (apply) | docs read; apply open |
 | V-IAM-3 | A schedule in group `graveyard-<env>-jobs` matches `schedule/graveyard-<env>-*`. | ARN format `schedule/<group>/<name>` (Scheduler API reference). A module test asserts the group name (`weekend-p1` T1.4); the first dev apply confirms. | agent, maintainer | open |
 | V-IAM-4 | `bedrock:InvokeModel` through the profile passes the `ai` boundary and the region deny. | First live call from `narrate` or `seance`, whichever ships first (closes V20). | maintainer (`weekend-p1` T4.3) | open |

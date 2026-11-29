@@ -38,10 +38,10 @@ variable "region" {
 }
 variable "boundary_arn" {
   type        = string
-  description = "ARN of the env's workload boundary, graveyard-<env>-boundary (INF-APPLY-4). Every role carries it."
+  description = "ARN of the workload boundary this function's role carries (INF-APPLY-4): graveyard-<env>-boundary (base) for ordinary functions, graveyard-<env>-boundary-ai for the functions that call Bedrock. The state machine role uses -boundary-sfn and is not made here (amendment A8)."
   validation {
-    condition     = can(regex("^arn:[a-z-]+:iam::[0-9]{12}:policy/graveyard-ci/graveyard-(dev|prod)-boundary$", var.boundary_arn))
-    error_message = "boundary_arn must be a graveyard-<env>-boundary policy ARN."
+    condition     = can(regex("^arn:[a-z-]+:iam::[0-9]{12}:policy/graveyard-ci/graveyard-(dev|prod)-boundary(-ai)?$", var.boundary_arn))
+    error_message = "boundary_arn must be a graveyard-<env>-boundary or graveyard-<env>-boundary-ai policy ARN."
   }
 }
 variable "handler" {

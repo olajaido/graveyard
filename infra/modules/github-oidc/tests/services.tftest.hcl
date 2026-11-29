@@ -60,7 +60,7 @@ run "the_star_resource_allow_list_is_exactly_this_and_only_reads_tagged_creates_
   command = plan
 
   assert {
-    condition = toset([for x in flatten([for k, p in { for k2, p2 in aws_iam_policy.ci : k2 => p2 if !endswith(k2, "-boundary") } : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : "${x.policy}/${x.stmt.Sid}" if contains(flatten([try(x.stmt.Resource, [])]), "*")]) == toset([
+    condition = toset([for x in flatten([for k, p in { for k2, p2 in aws_iam_policy.ci : k2 => p2 if !strcontains(k2, "-boundary") } : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : "${x.policy}/${x.stmt.Sid}" if contains(flatten([try(x.stmt.Resource, [])]), "*")]) == toset([
       "graveyard-plan-read-compute/ReadStar",
       "graveyard-plan-read-data/ReadStar",
       "graveyard-plan-read-edge/ReadStar",
@@ -98,7 +98,7 @@ run "the_star_resource_allow_list_is_exactly_this_and_only_reads_tagged_creates_
 
   assert {
     condition = alltrue([
-      for x in flatten([for k, p in { for k2, p2 in aws_iam_policy.ci : k2 => p2 if !endswith(k2, "-boundary") } : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : (
+      for x in flatten([for k, p in { for k2, p2 in aws_iam_policy.ci : k2 => p2 if !strcontains(k2, "-boundary") } : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : (
         !contains(flatten([try(x.stmt.Resource, [])]), "*") ||
         startswith(x.stmt.Sid, "Exception") ||
         (
@@ -116,7 +116,7 @@ run "the_star_resource_allow_list_is_exactly_this_and_only_reads_tagged_creates_
 
   assert {
     condition = alltrue([
-      for x in flatten([for k, p in { for k2, p2 in aws_iam_policy.ci : k2 => p2 if !endswith(k2, "-boundary") } : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : alltrue([for a in flatten([try(x.stmt.Action, [])]) : contains(["xray:GetSamplingRules", "kms:ListAliases", "ssm:DescribeParameters", "cloudfront:ListDistributions", "cloudfront:ListFunctions", "cloudfront:ListCachePolicies", "cloudfront:GetCachePolicy", "cloudfront:ListResponseHeadersPolicies", "cloudfront:GetResponseHeadersPolicy", "cloudfront:ListOriginAccessControls", "cloudfront:GetOriginAccessControl", "cloudfront:ListOriginRequestPolicies", "cloudfront:GetOriginRequestPolicy", "wafv2:ListWebACLs", "wafv2:ListIPSets", "wafv2:ListRuleGroups", "wafv2:ListAvailableManagedRuleGroups", "wafv2:DescribeManagedRuleGroup", "acm:ListCertificates", "logs:DescribeLogGroups", "cloudwatch:DescribeAlarms", "synthetics:DescribeCanaries", "bedrock:ListGuardrails", "bedrock:ListFoundationModels", "bedrock:ListInferenceProfiles"], a)])
+      for x in flatten([for k, p in { for k2, p2 in aws_iam_policy.ci : k2 => p2 if !strcontains(k2, "-boundary") } : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : alltrue([for a in flatten([try(x.stmt.Action, [])]) : contains(["xray:GetSamplingRules", "cloudwatch:ListDashboards", "kms:ListAliases", "ssm:DescribeParameters", "cloudfront:ListDistributions", "cloudfront:ListFunctions", "cloudfront:ListCachePolicies", "cloudfront:GetCachePolicy", "cloudfront:ListResponseHeadersPolicies", "cloudfront:GetResponseHeadersPolicy", "cloudfront:ListOriginAccessControls", "cloudfront:GetOriginAccessControl", "cloudfront:ListOriginRequestPolicies", "cloudfront:GetOriginRequestPolicy", "wafv2:ListWebACLs", "wafv2:ListIPSets", "wafv2:ListRuleGroups", "wafv2:ListAvailableManagedRuleGroups", "wafv2:DescribeManagedRuleGroup", "acm:ListCertificates", "logs:DescribeLogGroups", "cloudwatch:DescribeAlarms", "synthetics:DescribeCanaries", "bedrock:ListGuardrails", "bedrock:ListFoundationModels", "bedrock:ListInferenceProfiles"], a)])
       if x.stmt.Sid == "ReadStar"
     ])
     error_message = "ReadStar statements may hold only the named metadata reads and list calls."
@@ -124,7 +124,7 @@ run "the_star_resource_allow_list_is_exactly_this_and_only_reads_tagged_creates_
 
   assert {
     condition = toset(flatten([
-      for x in flatten([for k, p in { for k2, p2 in aws_iam_policy.ci : k2 => p2 if !endswith(k2, "-boundary") } : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : flatten([try(x.stmt.Action, [])])
+      for x in flatten([for k, p in { for k2, p2 in aws_iam_policy.ci : k2 => p2 if !strcontains(k2, "-boundary") } : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : flatten([try(x.stmt.Action, [])])
       if startswith(x.stmt.Sid, "Exception")
     ])) == toset(["ecr:GetAuthorizationToken", "cloudfront:CreateOriginAccessControl", "cloudfront:GetOriginAccessControl", "cloudfront:ListOriginAccessControls", "cloudfront:UpdateOriginAccessControl", "cloudfront:DeleteOriginAccessControl", "states:ValidateStateMachineDefinition", "apigateway:POST", "apigateway:GET", "apigateway:DELETE", "logs:CreateLogDelivery", "logs:GetLogDelivery", "logs:UpdateLogDelivery", "logs:DeleteLogDelivery", "logs:ListLogDeliveries", "logs:DescribeResourcePolicies", "logs:DescribeLogGroups", "route53:ChangeResourceRecordSets", "wafv2:CreateWebACL", "wafv2:UpdateWebACL"])
     error_message = "The exception statements in the CI roles must be exactly E4, E6, E7, E8, E9, E12 and E14."
@@ -132,8 +132,8 @@ run "the_star_resource_allow_list_is_exactly_this_and_only_reads_tagged_creates_
 
   assert {
     condition = (
-      [for x in flatten([for k, p in { for k2, p2 in aws_iam_policy.ci : k2 => p2 if !endswith(k2, "-boundary") } : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : x.stmt if x.policy == "graveyard-dev-apply-compute" && x.stmt.Sid == "ExceptionE4"][0].Action == ["ecr:GetAuthorizationToken"] &&
-      [for x in flatten([for k, p in { for k2, p2 in aws_iam_policy.ci : k2 => p2 if !endswith(k2, "-boundary") } : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : x.stmt if x.policy == "graveyard-prod-apply-edge" && x.stmt.Sid == "ExceptionE6"][0].Action == ["cloudfront:CreateOriginAccessControl", "cloudfront:GetOriginAccessControl", "cloudfront:ListOriginAccessControls", "cloudfront:UpdateOriginAccessControl", "cloudfront:DeleteOriginAccessControl"]
+      [for x in flatten([for k, p in { for k2, p2 in aws_iam_policy.ci : k2 => p2 if !strcontains(k2, "-boundary") } : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : x.stmt if x.policy == "graveyard-dev-apply-compute" && x.stmt.Sid == "ExceptionE4"][0].Action == ["ecr:GetAuthorizationToken"] &&
+      [for x in flatten([for k, p in { for k2, p2 in aws_iam_policy.ci : k2 => p2 if !strcontains(k2, "-boundary") } : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : x.stmt if x.policy == "graveyard-prod-apply-edge" && x.stmt.Sid == "ExceptionE6"][0].Action == ["cloudfront:CreateOriginAccessControl", "cloudfront:GetOriginAccessControl", "cloudfront:ListOriginAccessControls", "cloudfront:UpdateOriginAccessControl", "cloudfront:DeleteOriginAccessControl"]
     )
     error_message = "E4 and E6 must list exactly the approved actions."
   }
@@ -145,7 +145,7 @@ run "tagged_creates_need_both_the_project_and_the_env_tag" {
   assert {
     condition = alltrue([
       for e in ["dev", "prod"] : alltrue([
-        for x in flatten([for k, p in { for k2, p2 in aws_iam_policy.ci : k2 => p2 if !endswith(k2, "-boundary") } : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : x.stmt.Condition == { StringEquals = { "aws:RequestTag/Env" = e, "aws:RequestTag/Project" = "graveyard" } }
+        for x in flatten([for k, p in { for k2, p2 in aws_iam_policy.ci : k2 => p2 if !strcontains(k2, "-boundary") } : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : x.stmt.Condition == { StringEquals = { "aws:RequestTag/Env" = e, "aws:RequestTag/Project" = "graveyard" } }
         if startswith(x.policy, "graveyard-${e}-apply-") && contains(flatten([try(x.stmt.Resource, [])]), "*") && !startswith(x.stmt.Sid, "Exception") && x.stmt.Sid != "ReadStar"
       ])
     ])
@@ -155,7 +155,7 @@ run "tagged_creates_need_both_the_project_and_the_env_tag" {
   assert {
     condition = alltrue([
       for e in ["dev", "prod"] : alltrue([
-        for x in flatten([for k, p in { for k2, p2 in aws_iam_policy.ci : k2 => p2 if !endswith(k2, "-boundary") } : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : x.stmt.Condition == { StringEquals = { "aws:ResourceTag/Env" = e, "aws:ResourceTag/Project" = "graveyard" } }
+        for x in flatten([for k, p in { for k2, p2 in aws_iam_policy.ci : k2 => p2 if !strcontains(k2, "-boundary") } : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : x.stmt.Condition == { StringEquals = { "aws:ResourceTag/Env" = e, "aws:ResourceTag/Project" = "graveyard" } }
         if startswith(x.policy, "graveyard-${e}-apply-") && contains(["KmsManageKeys", "ManageHttpApis", "ManageDistributions", "AcmManage", "ManageGuardrails"], x.stmt.Sid)
       ])
     ])
@@ -165,7 +165,7 @@ run "tagged_creates_need_both_the_project_and_the_env_tag" {
   assert {
     condition = alltrue([
       for e in ["dev", "prod"] : alltrue([
-        for x in flatten([for k, p in { for k2, p2 in aws_iam_policy.ci : k2 => p2 if !endswith(k2, "-boundary") } : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : x.stmt.Condition == { StringEquals = { "aws:RequestTag/Env" = e, "aws:RequestTag/Project" = "graveyard" } }
+        for x in flatten([for k, p in { for k2, p2 in aws_iam_policy.ci : k2 => p2 if !strcontains(k2, "-boundary") } : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : x.stmt.Condition == { StringEquals = { "aws:RequestTag/Env" = e, "aws:RequestTag/Project" = "graveyard" } }
         if startswith(x.policy, "graveyard-${e}-apply-") && contains(["KmsTagNewKey", "TagHttpApis", "TagNewDistributions", "AcmTagNew", "TagNewGuardrails"], x.stmt.Sid)
       ])
     ])
@@ -174,7 +174,7 @@ run "tagged_creates_need_both_the_project_and_the_env_tag" {
 
   assert {
     condition = (
-      [for x in flatten([for k, p in { for k2, p2 in aws_iam_policy.ci : k2 => p2 if !endswith(k2, "-boundary") } : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : x.stmt if x.policy == "graveyard-dev-apply-data" && x.stmt.Sid == "KmsCreateKey"][0] == {
+      [for x in flatten([for k, p in { for k2, p2 in aws_iam_policy.ci : k2 => p2 if !strcontains(k2, "-boundary") } : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : x.stmt if x.policy == "graveyard-dev-apply-data" && x.stmt.Sid == "KmsCreateKey"][0] == {
         Sid       = "KmsCreateKey"
         Effect    = "Allow"
         Action    = ["kms:CreateKey"]
@@ -191,7 +191,7 @@ run "every_write_is_limited_to_a_graveyard_name_a_graveyard_path_or_the_project_
 
   assert {
     condition = alltrue([
-      for x in flatten([for k, p in { for k2, p2 in aws_iam_policy.ci : k2 => p2 if !endswith(k2, "-boundary") } : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : (
+      for x in flatten([for k, p in { for k2, p2 in aws_iam_policy.ci : k2 => p2 if !strcontains(k2, "-boundary") } : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : (
         !anytrue([for a in flatten([try(x.stmt.Action, [])]) : !can(regex("(?i)^[a-z0-9-]+:(get|list|describe)", a))]) ||
         startswith(x.stmt.Sid, "Exception") ||
         alltrue([for r in flatten([try(x.stmt.Resource, [])]) : can(regex("graveyard[-/]", r))]) ||
@@ -204,20 +204,20 @@ run "every_write_is_limited_to_a_graveyard_name_a_graveyard_path_or_the_project_
 
   assert {
     condition = alltrue([
-      for x in flatten([for k, p in { for k2, p2 in aws_iam_policy.ci : k2 => p2 if !endswith(k2, "-boundary") } : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : !contains(flatten([try(x.stmt.Resource, [])]), "*") || !anytrue([for a in flatten([try(x.stmt.Action, [])]) : !can(regex("(?i)^[a-z0-9-]+:(get|list|describe)", a))]) || x.stmt.Condition.StringEquals != null || startswith(x.stmt.Sid, "Exception")
+      for x in flatten([for k, p in { for k2, p2 in aws_iam_policy.ci : k2 => p2 if !strcontains(k2, "-boundary") } : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : !contains(flatten([try(x.stmt.Resource, [])]), "*") || !anytrue([for a in flatten([try(x.stmt.Action, [])]) : !can(regex("(?i)^[a-z0-9-]+:(get|list|describe)", a))]) || x.stmt.Condition.StringEquals != null || startswith(x.stmt.Sid, "Exception")
     ])
     error_message = "A write on * must carry a condition or be an approved exception."
   }
 
   assert {
     condition = !anytrue(flatten([
-      for x in flatten([for k, p in { for k2, p2 in aws_iam_policy.ci : k2 => p2 if !endswith(k2, "-boundary") } : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : [for a in flatten([try(x.stmt.Action, [])]) : contains(["iam:CreateServiceLinkedRole", "iam:UpdateAccountPasswordPolicy", "iam:CreateAccountAlias", "s3:PutAccountPublicAccessBlock", "logs:PutResourcePolicy", "cloudfront:CreateCachePolicy", "cloudfront:CreateResponseHeadersPolicy", "lambda:ListFunctions", "lambda:CreateEventSourceMapping"], a) || startswith(a, "organizations:") || startswith(a, "account:")]
+      for x in flatten([for k, p in { for k2, p2 in aws_iam_policy.ci : k2 => p2 if !strcontains(k2, "-boundary") } : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : [for a in flatten([try(x.stmt.Action, [])]) : contains(["iam:CreateServiceLinkedRole", "iam:UpdateAccountPasswordPolicy", "iam:CreateAccountAlias", "s3:PutAccountPublicAccessBlock", "logs:PutResourcePolicy", "cloudfront:CreateCachePolicy", "cloudfront:CreateResponseHeadersPolicy", "lambda:ListFunctions", "lambda:CreateEventSourceMapping"], a) || startswith(a, "organizations:") || startswith(a, "account:")]
     ]))
     error_message = "No action of INF-SHARED-3 may be allowed."
   }
 
   assert {
-    condition     = !anytrue(flatten([for x in flatten([for k, p in { for k2, p2 in aws_iam_policy.ci : k2 => p2 if !endswith(k2, "-boundary") } : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : [for a in flatten([try(x.stmt.Action, [])]) : strcontains(a, "*")]]))
+    condition     = !anytrue(flatten([for x in flatten([for k, p in { for k2, p2 in aws_iam_policy.ci : k2 => p2 if !strcontains(k2, "-boundary") } : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : [for a in flatten([try(x.stmt.Action, [])]) : strcontains(a, "*")]]))
     error_message = "Allow statements must list explicit actions."
   }
 }
@@ -227,7 +227,7 @@ run "only_the_services_of_the_architecture_are_used" {
 
   assert {
     condition = alltrue(flatten([
-      for x in flatten([for k, p in { for k2, p2 in aws_iam_policy.ci : k2 => p2 if !endswith(k2, "-boundary") } : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : [for a in flatten([try(x.stmt.Action, [])]) : contains(["s3", "cloudfront", "wafv2", "acm", "apigateway", "lambda", "ecr", "states", "dynamodb", "bedrock", "secretsmanager", "ssm", "kms", "iam", "logs", "cloudwatch", "synthetics", "sns", "xray", "scheduler", "route53"], split(":", a)[0])]
+      for x in flatten([for k, p in { for k2, p2 in aws_iam_policy.ci : k2 => p2 if !strcontains(k2, "-boundary") } : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : [for a in flatten([try(x.stmt.Action, [])]) : contains(["s3", "cloudfront", "wafv2", "acm", "apigateway", "lambda", "ecr", "states", "dynamodb", "bedrock", "secretsmanager", "ssm", "kms", "iam", "logs", "cloudwatch", "synthetics", "sns", "xray", "scheduler", "route53"], split(":", a)[0])]
     ]))
     error_message = "An action is outside the services of INF-APPLY-2."
   }
@@ -361,7 +361,7 @@ run "removed_actions_stay_removed_in_a_single_env_run" {
 
   assert {
     condition = !anytrue(flatten([
-      for x in flatten([for k, p in { for k2, p2 in aws_iam_policy.ci : k2 => p2 if !endswith(k2, "-boundary") } : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : [for a in flatten([try(x.stmt.Action, [])]) : contains(["iam:CreateServiceLinkedRole", "iam:UpdateAccountPasswordPolicy", "iam:CreateAccountAlias", "s3:PutAccountPublicAccessBlock", "logs:PutResourcePolicy", "cloudfront:CreateCachePolicy", "cloudfront:CreateResponseHeadersPolicy", "lambda:ListFunctions", "lambda:CreateEventSourceMapping"], a)]
+      for x in flatten([for k, p in { for k2, p2 in aws_iam_policy.ci : k2 => p2 if !strcontains(k2, "-boundary") } : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : [for a in flatten([try(x.stmt.Action, [])]) : contains(["iam:CreateServiceLinkedRole", "iam:UpdateAccountPasswordPolicy", "iam:CreateAccountAlias", "s3:PutAccountPublicAccessBlock", "logs:PutResourcePolicy", "cloudfront:CreateCachePolicy", "cloudfront:CreateResponseHeadersPolicy", "lambda:ListFunctions", "lambda:CreateEventSourceMapping"], a)]
     ]))
     error_message = "The removed actions must stay removed."
   }

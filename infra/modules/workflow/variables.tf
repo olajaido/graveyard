@@ -38,7 +38,15 @@ variable "region" {
 }
 variable "boundary_arn" {
   type        = string
-  description = "ARN of the env's workload boundary (INF-APPLY-4)."
+  description = "ARN of the env's base workload boundary (INF-APPLY-4). The task functions carry it."
+}
+variable "sfn_boundary_arn" {
+  type        = string
+  description = "ARN of the env's graveyard-<env>-boundary-sfn policy (amendment A8). The state machine role carries it; it is the only boundary that holds exception E10."
+  validation {
+    condition     = can(regex("^arn:[a-z-]+:iam::[0-9]{12}:policy/graveyard-ci/graveyard-(dev|prod)-boundary-sfn$", var.sfn_boundary_arn))
+    error_message = "sfn_boundary_arn must be a graveyard-<env>-boundary-sfn policy ARN."
+  }
 }
 variable "table_name" {
   type        = string

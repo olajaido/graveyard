@@ -236,3 +236,33 @@ Apply this before re-running the failed prod deploy. From your workstation, in `
 3. `terraform apply bootstrap.tfplan`, delete the plan file, `terraform plan` shows no changes.
 4. In GitHub Actions re-run the failed jobs of the prod deploy. The web ACL should now create.
 5. Tell the agent the plan counts, the V9 counts and the result of the re-run.
+## 18. Three workload boundaries (amendment A8, weekend-rites task T0)
+This is the one bootstrap apply for the three weekend specs (`.kiro/specs/weekend-rites/iam-plan.md`). It splits the workload boundary into `base`, `ai` and `sfn` per env, widens the apply roles' `CreateWorkloadRoles` condition to the env's three boundary ARNs, and adds `cloudwatch:ListDashboards` to the ops reads. No feature depends on anything else being applied first. Apply it **before** merging the pull request that carries the matching env-root change (the state machine role moves to the `sfn` boundary), and merge that pull request **within the hour** after the apply (window, below).
+
+**Before you start**
+- You are on the branch with the T0 changes. The pull request may be open (CI plans only, and a plan that names a boundary that does not exist yet is fine). **Do not merge it yet.**
+- `scripts/ci/local-checks.sh fmt`, `validate`, `test` and `guards` pass on the branch (the agent ran them; run `all` once more if you changed anything).
+- You have the same workstation setup as sections 15 to 17: Terraform 1.17.2, `infra/bootstrap/backend.hcl` and `terraform.tfvars` in place.
+
+**Steps** (workstation, in `infra/bootstrap`)
+1. `terraform init -backend-config=backend.hcl`, then `terraform plan -out=bootstrap.tfplan`.
+2. **Expected: 4 to add, 7 to change, 0 to destroy.** (If you decline D-IAM-6, the three `ops` changes drop out and it is 4 / 4 / 0.)
+   - Add: `graveyard-dev-boundary-ai`, `graveyard-dev-boundary-sfn`, `graveyard-prod-boundary-ai`, `graveyard-prod-boundary-sfn`. No attachment is added (boundaries are not attached to a CI role).
+   - Change, policy text only: `graveyard-dev-boundary` and `graveyard-prod-boundary` (shrink to the base content), `graveyard-dev-apply-iam` and `graveyard-prod-apply-iam` (the boundary condition lists three ARNs), `graveyard-dev-apply-ops`, `graveyard-prod-apply-ops` and `graveyard-plan-read-ops` (`cloudwatch:ListDashboards`).
+   - **Nothing else**: no role, no attachment, no state bucket or KMS key, no cost resource, no other policy. Any other line: stop, do not apply, send the agent the line.
+3. Check the sizes in the plan (each must equal the pinned value; limit 6,144):
+   ```sh
+   terraform show -json bootstrap.tfplan > /tmp/bootstrap-plan.json
+   jq -r '.. | objects | select(.type? == "aws_iam_policy") | select((.values.name? // "") | test("-boundary|-apply-iam$|-apply-ops$|plan-read-ops$")) | "\(.values.policy | length)\t\(.values.name)"' /tmp/bootstrap-plan.json | sort -k2
+   ```
+   Expected: `graveyard-dev-boundary` 2918, `-ai` 4500, `-sfn` 3004; `graveyard-prod-boundary` 2933, `-ai` 4511, `-sfn` 3019; `apply-iam` 1905 (dev) and 1920 (prod); `apply-ops` 3189 and 3200; `plan-read-ops` 2197.
+4. **Policy check (V9)** on the 4 new and 7 changed policies, as in section 15 step 4 with the filter `^graveyard-(dev|prod)-boundary(-ai|-sfn)?$|^graveyard-(dev|prod)-apply-(iam|ops)$|^graveyard-plan-read-ops$`. **Expected: 0 `ERROR` and 0 `SECURITY_WARNING` on all 11 policies.** Any `ERROR` or `SECURITY_WARNING` is a stop (do not apply), not a note: send the agent the finding type and policy name. (The first run of this check found `STRING_LIKE_OPERATOR_WITH_ARN_CONDITION_KEYS` on both `-ai` boundaries; that was fixed by using `ArnNotLike`, and a test now forbids a String*Like operator on any key ending in Arn or ARN.) `WARNING` and `SUGGESTION` findings do not block; record their counts (section 14). `rm /tmp/bootstrap-plan.json`.
+5. `terraform apply bootstrap.tfplan`, then delete `bootstrap.tfplan`. `terraform plan` shows **no changes** (INF-BOOT-5).
+6. **Merge the pull request now.** CI applies dev (it moves the state machine role to the `sfn` boundary and changes nothing else in the roles), then asks for the prod approval. Approve prod once dev is green.
+7. Check dev: run one scan of `olajaido/haunted-house`; it should complete. Tell the agent: the plan counts (add, change, destroy), the sizes, the V9 counts, the result of the dev and prod deploys and the scan, and any finding. No account ID.
+
+**The window.** From step 5 until the dev apply in step 6 the state machine role carries the `base` boundary, which no longer contains exception E10, so the role has no effective log-delivery rights. Step Functions checks those rights only when a state machine is created or updated, so running and new scans are not affected. **No pull request that changes the state machine may merge in between.** If one does, its apply fails on the log-delivery check and is simply re-run after step 6.
+
+**If dev fails with `AccessDenied`:** do not retry blindly. Send the agent the CloudTrail event name and resource (no account ID). The likely cause is a boundary or condition that the roles' own policies need; the fix is a text change and a second small bootstrap.
+
+**Rollback:** check out the commit before this change and run steps 1 to 5 (the plan shows the two new policies destroyed and the others restored), but first revert the env-root change so the state machine role points at `graveyard-<env>-boundary` again (merge the revert, or temporarily apply it from CI); otherwise the role would reference a deleted boundary.

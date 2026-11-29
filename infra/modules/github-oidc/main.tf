@@ -26,9 +26,11 @@ locals {
     ci_policies  = "arn:${local.p}:iam::${local.a}:policy${var.ci_path}"
   }
 
-  boundary_arn = { for e in local.env_list : e => "${local.arn.ci_policies}graveyard-${e}-boundary" }
-  state_object = { for e in local.env_list : e => "${local.arn.state_bucket}/envs/${e}/terraform.tfstate" }
-  lock_object  = { for e in local.env_list : e => "${local.arn.state_bucket}/envs/${e}/terraform.tfstate.tflock" }
+  # The three workload boundaries of an env (boundary.tf): base is the one every ordinary workload role carries.
+  boundary_arn  = { for e in local.env_list : e => "${local.arn.ci_policies}graveyard-${e}-boundary" }
+  boundary_arns = { for e in local.env_list : e => { base = local.boundary_arn[e], ai = "${local.arn.ci_policies}graveyard-${e}-boundary-ai", sfn = "${local.arn.ci_policies}graveyard-${e}-boundary-sfn" } }
+  state_object  = { for e in local.env_list : e => "${local.arn.state_bucket}/envs/${e}/terraform.tfstate" }
+  lock_object   = { for e in local.env_list : e => "${local.arn.state_bucket}/envs/${e}/terraform.tfstate.tflock" }
 
   # Denied for every CI role and boundary (INF-REG-2): nothing outside eu-west-2, except global
   # services; CloudFront-scope services may also use us-east-1.

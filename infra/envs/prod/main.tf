@@ -27,6 +27,7 @@ module "workflow" {
   partition                 = local.partition
   region                    = var.region
   boundary_arn              = local.boundary_arn
+  sfn_boundary_arn          = local.boundary_arn_sfn
   table_name                = module.data.table_name
   table_arn                 = module.data.table_arn
   bucket_name               = module.data.bucket_name

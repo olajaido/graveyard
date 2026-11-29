@@ -383,7 +383,7 @@ resource "aws_cloudwatch_log_group" "sfn" {
 resource "aws_iam_role" "sfn" {
   name                 = "${local.machine_name}-sfn"
   path                 = local.role_path
-  permissions_boundary = var.boundary_arn
+  permissions_boundary = var.sfn_boundary_arn
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{

@@ -166,18 +166,18 @@ run "role_creation_needs_the_env_boundary_and_the_env_path" {
       Action   = ["iam:CreateRole", "iam:PutRolePermissionsBoundary"]
       Resource = ["arn:aws:iam::123456789012:role/graveyard-dev/graveyard-dev-*"]
       Condition = {
-        StringEquals = { "iam:PermissionsBoundary" = "arn:aws:iam::123456789012:policy/graveyard-ci/graveyard-dev-boundary" }
+        StringEquals = { "iam:PermissionsBoundary" = ["arn:aws:iam::123456789012:policy/graveyard-ci/graveyard-dev-boundary", "arn:aws:iam::123456789012:policy/graveyard-ci/graveyard-dev-boundary-ai", "arn:aws:iam::123456789012:policy/graveyard-ci/graveyard-dev-boundary-sfn"] }
       }
     }
-    error_message = "The dev role may create only dev workload roles, and only with the dev boundary."
+    error_message = "The dev role may create only dev workload roles, and only with one of the three dev boundaries."
   }
 
   assert {
     condition = [
       for s in jsondecode(aws_iam_policy.ci["graveyard-prod-apply-iam"].policy).Statement : s
       if s.Sid == "CreateWorkloadRoles"
-    ][0].Condition.StringEquals["iam:PermissionsBoundary"] == "arn:aws:iam::123456789012:policy/graveyard-ci/graveyard-prod-boundary"
-    error_message = "The prod role must require the prod boundary."
+    ][0].Condition.StringEquals["iam:PermissionsBoundary"] == ["arn:aws:iam::123456789012:policy/graveyard-ci/graveyard-prod-boundary", "arn:aws:iam::123456789012:policy/graveyard-ci/graveyard-prod-boundary-ai", "arn:aws:iam::123456789012:policy/graveyard-ci/graveyard-prod-boundary-sfn"]
+    error_message = "The prod role must require one of the three prod boundaries."
   }
 
   assert {

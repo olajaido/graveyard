@@ -95,3 +95,21 @@ run "a_zip_that_differs_from_the_planned_hash_stops_the_apply" {
   }
   expect_failures = [aws_lambda_function.this]
 }
+
+run "the_ai_boundary_is_accepted_and_the_sfn_boundary_is_rejected" {
+  command = plan
+  variables {
+    boundary_arn = "arn:aws:iam::123456789012:policy/graveyard-ci/graveyard-dev-boundary-ai"
+  }
+  assert {
+    condition     = aws_iam_role.this.permissions_boundary == "arn:aws:iam::123456789012:policy/graveyard-ci/graveyard-dev-boundary-ai"
+    error_message = "A Bedrock function carries the ai boundary."
+  }
+}
+run "a_lambda_function_never_takes_the_sfn_boundary" {
+  command = plan
+  variables {
+    boundary_arn = "arn:aws:iam::123456789012:policy/graveyard-ci/graveyard-dev-boundary-sfn"
+  }
+  expect_failures = [var.boundary_arn]
+}

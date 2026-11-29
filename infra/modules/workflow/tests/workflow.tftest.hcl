@@ -6,6 +6,7 @@ variables {
   env                       = "dev"
   account_id                = "123456789012"
   boundary_arn              = "arn:aws:iam::123456789012:policy/graveyard-ci/graveyard-dev-boundary"
+  sfn_boundary_arn          = "arn:aws:iam::123456789012:policy/graveyard-ci/graveyard-dev-boundary-sfn"
   table_name                = "graveyard-dev-data"
   table_arn                 = "arn:aws:dynamodb:eu-west-2:123456789012:table/graveyard-dev-data"
   bucket_name               = "graveyard-dev-artefacts-20260101"
@@ -209,8 +210,8 @@ run "the_state_machine_role_uses_star_only_for_x_ray_and_log_delivery" {
     error_message = "Only the approved exceptions use *."
   }
   assert {
-    condition     = aws_iam_role.sfn.path == "/graveyard-dev/" && aws_iam_role.sfn.permissions_boundary == "arn:aws:iam::123456789012:policy/graveyard-ci/graveyard-dev-boundary"
-    error_message = "The role is on the workload path with the boundary."
+    condition     = aws_iam_role.sfn.path == "/graveyard-dev/" && aws_iam_role.sfn.permissions_boundary == "arn:aws:iam::123456789012:policy/graveyard-ci/graveyard-dev-boundary-sfn"
+    error_message = "The role is on the workload path with the sfn boundary (amendment A8)."
   }
   assert {
     condition     = contains(flatten([for s in jsondecode(aws_iam_role_policy.sfn.policy).Statement : s.Resource if s.Sid == "OwnExecutions"]), "arn:aws:states:eu-west-2:123456789012:express:graveyard-dev-scan:*")
@@ -315,4 +316,12 @@ run "count_batch_adds_the_batch_size_and_can_never_fail_a_batch" {
     condition     = jsondecode(aws_sfn_state_machine.scan.definition).States.AutopsyMap.ItemProcessor.ProcessorConfig == { Mode = "DISTRIBUTED", ExecutionType = "EXPRESS" }
     error_message = "Still a Distributed Map with Express children."
   }
+}
+
+run "the_state_machine_role_needs_the_sfn_boundary" {
+  command = plan
+  variables {
+    sfn_boundary_arn = "arn:aws:iam::123456789012:policy/graveyard-ci/graveyard-dev-boundary"
+  }
+  expect_failures = [var.sfn_boundary_arn]
 }
