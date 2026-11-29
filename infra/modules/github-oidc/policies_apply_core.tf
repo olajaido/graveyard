@@ -67,7 +67,7 @@ locals {
           Action   = ["iam:CreateRole", "iam:PutRolePermissionsBoundary"]
           Resource = [local.workload_role[e]]
           Condition = {
-            StringEquals = { "iam:PermissionsBoundary" = local.boundary_arn[e] }
+            StringEquals = { "iam:PermissionsBoundary" = [local.boundary_arns[e].base, local.boundary_arns[e].ai, local.boundary_arns[e].sfn] }
           }
         },
         {

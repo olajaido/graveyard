@@ -10,6 +10,8 @@ Checks (each one is a subcommand; `all` is the default):
   module-policies   no data source in a module and no aws_iam_policy_document in infra/
   route53-zone      no aws_route53_zone resource or data source in infra/: the hosted zone is made by hand (infra-edge EDGE-DNS-1)
   distribution-acl  every aws_cloudfront_distribution sets web_acl_id (null is allowed, omitting it is not; infra-edge EDGE-WAF-1)
+  iam-audit         every aws_* resource type under infra/modules, infra/envs and infra/bootstrap is in infra/iam-audit.json with a
+                    covering policy statement and the state applied or documented (weekend-rites WR-IAM-5; a planned entry does not count)
 
 The file list is `git ls-files --cached --others --exclude-standard`: tracked files plus new
 files that are not git-ignored, which is what a commit would contain. On a CI checkout that
@@ -310,6 +312,36 @@ def check_api_routes(files: Files) -> List[Finding]:
     return [Finding("api-routes", "infra/modules/api/variables.tf", 1, f"route keys differ from backend/api/routes.py: {differ}")]
 
 
+AUDIT_FILE = "infra/iam-audit.json"
+AUDIT_SCAN_PREFIXES = ("infra/modules/", "infra/envs/", "infra/bootstrap/")
+AWS_RESOURCE = re.compile(r'^\s*resource\s+"(aws_[a-z0-9_]+)"')
+AUDIT_USABLE_STATES = ("applied", "documented")
+def check_iam_audit(files: Files) -> List[Finding]:
+    """Every AWS resource type in the Terraform code is audited: its calls are matched to a policy statement (iam-plan.md section 4)."""
+    text = files.get(AUDIT_FILE)
+    try:
+        entries = [] if text is None else json.loads(text)["entries"]  # no file: every resource type found is unaudited
+        known = {e["type"]: e for e in entries}
+    except (ValueError, KeyError, TypeError):
+        return [Finding("iam-audit", AUDIT_FILE, 1, "the audit file is not valid JSON with an entries list of objects with a type")]
+    found: List[Finding] = []
+    for entry in entries:
+        if not str(entry.get("coveredBy", "")).strip():
+            found.append(Finding("iam-audit", AUDIT_FILE, 1, f"{entry.get('type')}: coveredBy is empty"))
+    for path, body in sorted(files.items()):
+        if not path.endswith(".tf") or not path.startswith(AUDIT_SCAN_PREFIXES) or "/.terraform/" in path:
+            continue
+        for number, line in enumerate(_strip_block_comments(body).splitlines(), 1):
+            match = AWS_RESOURCE.match(strip_comment(line))
+            if match is None:
+                continue
+            kind = match.group(1)
+            entry = known.get(kind)
+            if entry is None:
+                found.append(Finding("iam-audit", path, number, f"{kind} is not in {AUDIT_FILE}; audit its calls against iam-plan.md first"))
+            elif entry.get("state") not in AUDIT_USABLE_STATES:
+                found.append(Finding("iam-audit", path, number, f"{kind} is in {AUDIT_FILE} with state {entry.get('state')!r}; set applied or documented once its calls are matched"))
+    return found
 CHECKS: Dict[str, Callable[[Files], List[Finding]]] = {
     "account-ids": check_account_ids,
     "tracked-files": check_tracked_files,
@@ -321,6 +353,7 @@ CHECKS: Dict[str, Callable[[Files], List[Finding]]] = {
     "arn-segments": check_arn_segments,
     "build-pins": check_build_pins,
     "api-routes": check_api_routes,
+    "iam-audit": check_iam_audit,
 }
 
 

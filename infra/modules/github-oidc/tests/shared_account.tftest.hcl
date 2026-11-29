@@ -38,7 +38,7 @@ run "the_star_resource_allow_list_is_exactly_this_and_holds_only_reads_tagged_cr
   command = plan
 
   assert {
-    condition     = [for x in flatten([for k, p in aws_iam_policy.ci : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : "${x.policy}/${x.stmt.Sid}" if contains(flatten([try(x.stmt.Resource, [])]), "*") && !startswith(x.stmt.Sid, "Exception") && !(alltrue([for a in flatten([try(x.stmt.Action, [])]) : contains(["xray:GetSamplingRules", "kms:ListAliases", "ssm:DescribeParameters", "cloudfront:ListDistributions", "cloudfront:ListFunctions", "cloudfront:ListCachePolicies", "cloudfront:GetCachePolicy", "cloudfront:ListResponseHeadersPolicies", "cloudfront:GetResponseHeadersPolicy", "cloudfront:ListOriginAccessControls", "cloudfront:GetOriginAccessControl", "cloudfront:ListOriginRequestPolicies", "cloudfront:GetOriginRequestPolicy", "wafv2:ListWebACLs", "wafv2:ListIPSets", "wafv2:ListRuleGroups", "wafv2:ListAvailableManagedRuleGroups", "wafv2:DescribeManagedRuleGroup", "acm:ListCertificates", "logs:DescribeLogGroups", "cloudwatch:DescribeAlarms", "synthetics:DescribeCanaries", "bedrock:ListGuardrails", "bedrock:ListFoundationModels", "bedrock:ListInferenceProfiles"], a)]) || (try(x.stmt.Condition.StringEquals["aws:RequestTag/Project"], "") == "graveyard" && alltrue([for a in flatten([try(x.stmt.Action, [])]) : contains(["kms:CreateKey", "cloudfront:CreateDistribution", "cloudfront:CreateFunction", "acm:RequestCertificate", "bedrock:CreateGuardrail"], a)])))] == []
+    condition     = [for x in flatten([for k, p in aws_iam_policy.ci : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : "${x.policy}/${x.stmt.Sid}" if contains(flatten([try(x.stmt.Resource, [])]), "*") && !startswith(x.stmt.Sid, "Exception") && !(alltrue([for a in flatten([try(x.stmt.Action, [])]) : contains(["xray:GetSamplingRules", "cloudwatch:ListDashboards", "kms:ListAliases", "ssm:DescribeParameters", "cloudfront:ListDistributions", "cloudfront:ListFunctions", "cloudfront:ListCachePolicies", "cloudfront:GetCachePolicy", "cloudfront:ListResponseHeadersPolicies", "cloudfront:GetResponseHeadersPolicy", "cloudfront:ListOriginAccessControls", "cloudfront:GetOriginAccessControl", "cloudfront:ListOriginRequestPolicies", "cloudfront:GetOriginRequestPolicy", "wafv2:ListWebACLs", "wafv2:ListIPSets", "wafv2:ListRuleGroups", "wafv2:ListAvailableManagedRuleGroups", "wafv2:DescribeManagedRuleGroup", "acm:ListCertificates", "logs:DescribeLogGroups", "cloudwatch:DescribeAlarms", "synthetics:DescribeCanaries", "bedrock:ListGuardrails", "bedrock:ListFoundationModels", "bedrock:ListInferenceProfiles"], a)]) || (try(x.stmt.Condition.StringEquals["aws:RequestTag/Project"], "") == "graveyard" && alltrue([for a in flatten([try(x.stmt.Action, [])]) : contains(["kms:CreateKey", "cloudfront:CreateDistribution", "cloudfront:CreateFunction", "acm:RequestCertificate", "bedrock:CreateGuardrail"], a)])))] == []
     error_message = "A statement on * is neither a named read, a RequestTag create, nor an approved exception (INF-SHARED-2)."
   }
 
@@ -60,10 +60,13 @@ run "the_star_resource_allow_list_is_exactly_this_and_holds_only_reads_tagged_cr
       "graveyard-dev-apply-edge/ReadStar",
       "graveyard-dev-apply-ops/CreateGuardrails",
       "graveyard-dev-apply-ops/ReadStar",
-      "graveyard-dev-boundary/ExceptionE1",
-      "graveyard-dev-boundary/ExceptionE2",
+      "graveyard-dev-boundary/ExceptionE1E2",
       "graveyard-dev-boundary/ExceptionE3",
-      "graveyard-dev-boundary/ExceptionE10",
+      "graveyard-dev-boundary-ai/ExceptionE1E2",
+      "graveyard-dev-boundary-ai/ExceptionE3",
+      "graveyard-dev-boundary-sfn/ExceptionE1E2",
+      "graveyard-dev-boundary-sfn/ExceptionE3",
+      "graveyard-dev-boundary-sfn/ExceptionE10",
       "graveyard-prod-apply-compute/ReadStar",
       "graveyard-prod-apply-compute/ExceptionE4",
       "graveyard-prod-apply-data/KmsCreateKey",
@@ -79,10 +82,13 @@ run "the_star_resource_allow_list_is_exactly_this_and_holds_only_reads_tagged_cr
       "graveyard-prod-apply-edge/ReadStar",
       "graveyard-prod-apply-ops/CreateGuardrails",
       "graveyard-prod-apply-ops/ReadStar",
-      "graveyard-prod-boundary/ExceptionE1",
-      "graveyard-prod-boundary/ExceptionE2",
+      "graveyard-prod-boundary/ExceptionE1E2",
       "graveyard-prod-boundary/ExceptionE3",
-      "graveyard-prod-boundary/ExceptionE10",
+      "graveyard-prod-boundary-ai/ExceptionE1E2",
+      "graveyard-prod-boundary-ai/ExceptionE3",
+      "graveyard-prod-boundary-sfn/ExceptionE1E2",
+      "graveyard-prod-boundary-sfn/ExceptionE3",
+      "graveyard-prod-boundary-sfn/ExceptionE10",
     ])
     error_message = "The set of statements that allow * must be exactly the approved list."
   }
@@ -97,7 +103,7 @@ run "none_of_the_removed_actions_is_allowed" {
   command = plan
 
   assert {
-    condition     = flatten([for x in flatten([for k, p in aws_iam_policy.ci : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : [for a in flatten([try(x.stmt.Action, [])]) : "${x.policy}/${x.stmt.Sid}/${a}" if contains(["iam:CreateServiceLinkedRole", "iam:UpdateAccountPasswordPolicy", "iam:CreateAccountAlias", "s3:PutAccountPublicAccessBlock", "logs:PutResourcePolicy", "cloudfront:CreateCachePolicy", "cloudfront:CreateResponseHeadersPolicy", "lambda:ListFunctions", "lambda:CreateEventSourceMapping"], a) && !(a == "logs:PutResourcePolicy" && endswith(x.policy, "-boundary") && x.stmt.Sid == "ExceptionE10") || startswith(a, "organizations:") || startswith(a, "account:")]]) == []
+    condition     = flatten([for x in flatten([for k, p in aws_iam_policy.ci : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : [for a in flatten([try(x.stmt.Action, [])]) : "${x.policy}/${x.stmt.Sid}/${a}" if contains(["iam:CreateServiceLinkedRole", "iam:UpdateAccountPasswordPolicy", "iam:CreateAccountAlias", "s3:PutAccountPublicAccessBlock", "logs:PutResourcePolicy", "cloudfront:CreateCachePolicy", "cloudfront:CreateResponseHeadersPolicy", "lambda:ListFunctions", "lambda:CreateEventSourceMapping"], a) && !(a == "logs:PutResourcePolicy" && endswith(x.policy, "-boundary-sfn") && x.stmt.Sid == "ExceptionE10") || startswith(a, "organizations:") || startswith(a, "account:")]]) == []
     error_message = "An action of INF-SHARED-3 is allowed."
   }
 }
@@ -114,13 +120,15 @@ run "the_exceptions_are_exactly_the_approved_ones" {
       "graveyard-dev-apply-edge-extra/ExceptionE14",
       "graveyard-prod-apply-edge-extra/ExceptionE14",
       "graveyard-dev-apply-ops/ExceptionE7",
-      "graveyard-dev-boundary/ExceptionE1",
-      "graveyard-dev-boundary/ExceptionE2",
+      "graveyard-dev-boundary/ExceptionE1E2",
       "graveyard-dev-boundary/ExceptionE3",
-      "graveyard-dev-boundary/ExceptionE10",
-      "graveyard-dev-boundary/ExceptionE5Profiles",
-      "graveyard-dev-boundary/ExceptionE5ModelNarrate",
-      "graveyard-dev-boundary/ExceptionE5ModelRites",
+      "graveyard-dev-boundary-ai/ExceptionE1E2",
+      "graveyard-dev-boundary-ai/ExceptionE3",
+      "graveyard-dev-boundary-ai/ExceptionE5Profiles",
+      "graveyard-dev-boundary-ai/ExceptionE5Models",
+      "graveyard-dev-boundary-sfn/ExceptionE1E2",
+      "graveyard-dev-boundary-sfn/ExceptionE3",
+      "graveyard-dev-boundary-sfn/ExceptionE10",
       "graveyard-prod-apply-compute/ExceptionE4",
       "graveyard-prod-apply-edge/ExceptionE6",
       "graveyard-dev-apply-compute/ExceptionE8",
@@ -129,19 +137,21 @@ run "the_exceptions_are_exactly_the_approved_ones" {
       "graveyard-dev-apply-edge/ExceptionE9",
       "graveyard-prod-apply-edge/ExceptionE9",
       "graveyard-prod-apply-ops/ExceptionE7",
-      "graveyard-prod-boundary/ExceptionE1",
-      "graveyard-prod-boundary/ExceptionE2",
+      "graveyard-prod-boundary/ExceptionE1E2",
       "graveyard-prod-boundary/ExceptionE3",
-      "graveyard-prod-boundary/ExceptionE10",
-      "graveyard-prod-boundary/ExceptionE5Profiles",
-      "graveyard-prod-boundary/ExceptionE5ModelNarrate",
-      "graveyard-prod-boundary/ExceptionE5ModelRites",
+      "graveyard-prod-boundary-ai/ExceptionE1E2",
+      "graveyard-prod-boundary-ai/ExceptionE3",
+      "graveyard-prod-boundary-ai/ExceptionE5Profiles",
+      "graveyard-prod-boundary-ai/ExceptionE5Models",
+      "graveyard-prod-boundary-sfn/ExceptionE1E2",
+      "graveyard-prod-boundary-sfn/ExceptionE3",
+      "graveyard-prod-boundary-sfn/ExceptionE10",
     ])
     error_message = "The exception statements must be exactly E1 to E10 as approved: E1 to E10, E12 and E14 (INF-SHARED-4). E11 is the region exemption, not a statement; E13 was withdrawn and its number is not reused."
   }
 
   assert {
-    condition     = toset(flatten([for x in flatten([for k, p in aws_iam_policy.ci : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : flatten([try(x.stmt.Action, [])]) if startswith(x.stmt.Sid, "Exception")])) == toset(["xray:PutTraceSegments", "xray:PutTelemetryRecords", "cloudwatch:PutMetricData", "ecr:GetAuthorizationToken", "bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream", "cloudfront:CreateOriginAccessControl", "cloudfront:GetOriginAccessControl", "cloudfront:ListOriginAccessControls", "cloudfront:UpdateOriginAccessControl", "cloudfront:DeleteOriginAccessControl", "states:ValidateStateMachineDefinition", "apigateway:POST", "apigateway:GET", "apigateway:DELETE", "logs:PutResourcePolicy", "logs:CreateLogDelivery", "logs:GetLogDelivery", "logs:UpdateLogDelivery", "logs:DeleteLogDelivery", "logs:ListLogDeliveries", "logs:DescribeResourcePolicies", "logs:DescribeLogGroups", "route53:ChangeResourceRecordSets", "wafv2:CreateWebACL", "wafv2:UpdateWebACL"])
+    condition     = toset(flatten([for x in flatten([for k, p in aws_iam_policy.ci : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : flatten([try(x.stmt.Action, [])]) if startswith(x.stmt.Sid, "Exception")])) == toset(["xray:PutTraceSegments", "xray:PutTelemetryRecords", "cloudwatch:PutMetricData", "ecr:GetAuthorizationToken", "bedrock:InvokeModel", "cloudfront:CreateOriginAccessControl", "cloudfront:GetOriginAccessControl", "cloudfront:ListOriginAccessControls", "cloudfront:UpdateOriginAccessControl", "cloudfront:DeleteOriginAccessControl", "states:ValidateStateMachineDefinition", "apigateway:POST", "apigateway:GET", "apigateway:DELETE", "logs:PutResourcePolicy", "logs:CreateLogDelivery", "logs:GetLogDelivery", "logs:UpdateLogDelivery", "logs:DeleteLogDelivery", "logs:ListLogDeliveries", "logs:DescribeResourcePolicies", "logs:DescribeLogGroups", "route53:ChangeResourceRecordSets", "wafv2:CreateWebACL", "wafv2:UpdateWebACL"])
     error_message = "The exception statements may contain only the approved actions."
   }
 
@@ -162,7 +172,7 @@ run "bad_sample_an_unscoped_s3_write_on_star" {
   }
 
   assert {
-    condition     = contains([for x in flatten([for k, p in merge({ for k, p in aws_iam_policy.ci : k => { policy = p.policy } }, { "graveyard-dev-apply-data" = { policy = jsonencode({ Version = "2012-10-17", Statement = [{ Sid = "Bad", Effect = "Allow", Action = ["s3:PutObject"], Resource = "*" }] }) } }) : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : "${x.policy}/${x.stmt.Sid}" if contains(flatten([try(x.stmt.Resource, [])]), "*") && !startswith(x.stmt.Sid, "Exception") && !(alltrue([for a in flatten([try(x.stmt.Action, [])]) : contains(["xray:GetSamplingRules", "kms:ListAliases", "ssm:DescribeParameters", "cloudfront:ListDistributions", "cloudfront:ListFunctions", "cloudfront:ListCachePolicies", "cloudfront:GetCachePolicy", "cloudfront:ListResponseHeadersPolicies", "cloudfront:GetResponseHeadersPolicy", "cloudfront:ListOriginAccessControls", "cloudfront:GetOriginAccessControl", "cloudfront:ListOriginRequestPolicies", "cloudfront:GetOriginRequestPolicy", "wafv2:ListWebACLs", "wafv2:ListIPSets", "wafv2:ListRuleGroups", "wafv2:ListAvailableManagedRuleGroups", "wafv2:DescribeManagedRuleGroup", "acm:ListCertificates", "logs:DescribeLogGroups", "cloudwatch:DescribeAlarms", "synthetics:DescribeCanaries", "bedrock:ListGuardrails", "bedrock:ListFoundationModels", "bedrock:ListInferenceProfiles"], a)]) || (try(x.stmt.Condition.StringEquals["aws:RequestTag/Project"], "") == "graveyard" && alltrue([for a in flatten([try(x.stmt.Action, [])]) : contains(["kms:CreateKey", "cloudfront:CreateDistribution", "cloudfront:CreateFunction", "acm:RequestCertificate", "bedrock:CreateGuardrail"], a)])))], "graveyard-dev-apply-data/Bad")
+    condition     = contains([for x in flatten([for k, p in merge({ for k, p in aws_iam_policy.ci : k => { policy = p.policy } }, { "graveyard-dev-apply-data" = { policy = jsonencode({ Version = "2012-10-17", Statement = [{ Sid = "Bad", Effect = "Allow", Action = ["s3:PutObject"], Resource = "*" }] }) } }) : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : "${x.policy}/${x.stmt.Sid}" if contains(flatten([try(x.stmt.Resource, [])]), "*") && !startswith(x.stmt.Sid, "Exception") && !(alltrue([for a in flatten([try(x.stmt.Action, [])]) : contains(["xray:GetSamplingRules", "cloudwatch:ListDashboards", "kms:ListAliases", "ssm:DescribeParameters", "cloudfront:ListDistributions", "cloudfront:ListFunctions", "cloudfront:ListCachePolicies", "cloudfront:GetCachePolicy", "cloudfront:ListResponseHeadersPolicies", "cloudfront:GetResponseHeadersPolicy", "cloudfront:ListOriginAccessControls", "cloudfront:GetOriginAccessControl", "cloudfront:ListOriginRequestPolicies", "cloudfront:GetOriginRequestPolicy", "wafv2:ListWebACLs", "wafv2:ListIPSets", "wafv2:ListRuleGroups", "wafv2:ListAvailableManagedRuleGroups", "wafv2:DescribeManagedRuleGroup", "acm:ListCertificates", "logs:DescribeLogGroups", "cloudwatch:DescribeAlarms", "synthetics:DescribeCanaries", "bedrock:ListGuardrails", "bedrock:ListFoundationModels", "bedrock:ListInferenceProfiles"], a)]) || (try(x.stmt.Condition.StringEquals["aws:RequestTag/Project"], "") == "graveyard" && alltrue([for a in flatten([try(x.stmt.Action, [])]) : contains(["kms:CreateKey", "cloudfront:CreateDistribution", "cloudfront:CreateFunction", "acm:RequestCertificate", "bedrock:CreateGuardrail"], a)])))], "graveyard-dev-apply-data/Bad")
     error_message = "The star rule must catch it."
   }
 
@@ -194,10 +204,13 @@ run "bad_sample_an_unscoped_s3_write_on_star" {
       "graveyard-dev-apply-edge/ReadStar",
       "graveyard-dev-apply-ops/CreateGuardrails",
       "graveyard-dev-apply-ops/ReadStar",
-      "graveyard-dev-boundary/ExceptionE1",
-      "graveyard-dev-boundary/ExceptionE2",
+      "graveyard-dev-boundary/ExceptionE1E2",
       "graveyard-dev-boundary/ExceptionE3",
-      "graveyard-dev-boundary/ExceptionE10",
+      "graveyard-dev-boundary-ai/ExceptionE1E2",
+      "graveyard-dev-boundary-ai/ExceptionE3",
+      "graveyard-dev-boundary-sfn/ExceptionE1E2",
+      "graveyard-dev-boundary-sfn/ExceptionE3",
+      "graveyard-dev-boundary-sfn/ExceptionE10",
       "graveyard-prod-apply-compute/ReadStar",
       "graveyard-prod-apply-compute/ExceptionE4",
       "graveyard-prod-apply-data/KmsCreateKey",
@@ -213,10 +226,13 @@ run "bad_sample_an_unscoped_s3_write_on_star" {
       "graveyard-prod-apply-edge/ReadStar",
       "graveyard-prod-apply-ops/CreateGuardrails",
       "graveyard-prod-apply-ops/ReadStar",
-      "graveyard-prod-boundary/ExceptionE1",
-      "graveyard-prod-boundary/ExceptionE2",
+      "graveyard-prod-boundary/ExceptionE1E2",
       "graveyard-prod-boundary/ExceptionE3",
-      "graveyard-prod-boundary/ExceptionE10",
+      "graveyard-prod-boundary-ai/ExceptionE1E2",
+      "graveyard-prod-boundary-ai/ExceptionE3",
+      "graveyard-prod-boundary-sfn/ExceptionE1E2",
+      "graveyard-prod-boundary-sfn/ExceptionE3",
+      "graveyard-prod-boundary-sfn/ExceptionE10",
     ])
     error_message = "The exact allow-list must fail when a statement is added."
   }
@@ -266,7 +282,7 @@ run "bad_sample_a_create_on_star_that_is_not_an_approved_create" {
   # A RequestTag create that is not on the approved list.
 
   assert {
-    condition     = contains([for x in flatten([for k, p in merge({ for k, p in aws_iam_policy.ci : k => { policy = p.policy } }, { "graveyard-dev-apply-edge" = { policy = jsonencode({ Version = "2012-10-17", Statement = [{ Sid = "Bad", Effect = "Allow", Action = ["ec2:RunInstances"], Resource = "*", Condition = { StringEquals = { "aws:RequestTag/Project" = "graveyard" } } }] }) } }) : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : "${x.policy}/${x.stmt.Sid}" if contains(flatten([try(x.stmt.Resource, [])]), "*") && !startswith(x.stmt.Sid, "Exception") && !(alltrue([for a in flatten([try(x.stmt.Action, [])]) : contains(["xray:GetSamplingRules", "kms:ListAliases", "ssm:DescribeParameters", "cloudfront:ListDistributions", "cloudfront:ListFunctions", "cloudfront:ListCachePolicies", "cloudfront:GetCachePolicy", "cloudfront:ListResponseHeadersPolicies", "cloudfront:GetResponseHeadersPolicy", "cloudfront:ListOriginAccessControls", "cloudfront:GetOriginAccessControl", "cloudfront:ListOriginRequestPolicies", "cloudfront:GetOriginRequestPolicy", "wafv2:ListWebACLs", "wafv2:ListIPSets", "wafv2:ListRuleGroups", "wafv2:ListAvailableManagedRuleGroups", "wafv2:DescribeManagedRuleGroup", "acm:ListCertificates", "logs:DescribeLogGroups", "cloudwatch:DescribeAlarms", "synthetics:DescribeCanaries", "bedrock:ListGuardrails", "bedrock:ListFoundationModels", "bedrock:ListInferenceProfiles"], a)]) || (try(x.stmt.Condition.StringEquals["aws:RequestTag/Project"], "") == "graveyard" && alltrue([for a in flatten([try(x.stmt.Action, [])]) : contains(["kms:CreateKey", "cloudfront:CreateDistribution", "cloudfront:CreateFunction", "acm:RequestCertificate", "bedrock:CreateGuardrail"], a)])))], "graveyard-dev-apply-edge/Bad")
+    condition     = contains([for x in flatten([for k, p in merge({ for k, p in aws_iam_policy.ci : k => { policy = p.policy } }, { "graveyard-dev-apply-edge" = { policy = jsonencode({ Version = "2012-10-17", Statement = [{ Sid = "Bad", Effect = "Allow", Action = ["ec2:RunInstances"], Resource = "*", Condition = { StringEquals = { "aws:RequestTag/Project" = "graveyard" } } }] }) } }) : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : "${x.policy}/${x.stmt.Sid}" if contains(flatten([try(x.stmt.Resource, [])]), "*") && !startswith(x.stmt.Sid, "Exception") && !(alltrue([for a in flatten([try(x.stmt.Action, [])]) : contains(["xray:GetSamplingRules", "cloudwatch:ListDashboards", "kms:ListAliases", "ssm:DescribeParameters", "cloudfront:ListDistributions", "cloudfront:ListFunctions", "cloudfront:ListCachePolicies", "cloudfront:GetCachePolicy", "cloudfront:ListResponseHeadersPolicies", "cloudfront:GetResponseHeadersPolicy", "cloudfront:ListOriginAccessControls", "cloudfront:GetOriginAccessControl", "cloudfront:ListOriginRequestPolicies", "cloudfront:GetOriginRequestPolicy", "wafv2:ListWebACLs", "wafv2:ListIPSets", "wafv2:ListRuleGroups", "wafv2:ListAvailableManagedRuleGroups", "wafv2:DescribeManagedRuleGroup", "acm:ListCertificates", "logs:DescribeLogGroups", "cloudwatch:DescribeAlarms", "synthetics:DescribeCanaries", "bedrock:ListGuardrails", "bedrock:ListFoundationModels", "bedrock:ListInferenceProfiles"], a)]) || (try(x.stmt.Condition.StringEquals["aws:RequestTag/Project"], "") == "graveyard" && alltrue([for a in flatten([try(x.stmt.Action, [])]) : contains(["kms:CreateKey", "cloudfront:CreateDistribution", "cloudfront:CreateFunction", "acm:RequestCertificate", "bedrock:CreateGuardrail"], a)])))], "graveyard-dev-apply-edge/Bad")
     error_message = "A create on * outside the approved creates must be caught even with the tag condition."
   }
 }
@@ -277,7 +293,7 @@ run "bad_sample_removed_actions_with_an_otherwise_valid_scope" {
   # Removed actions with a valid name scope and tag.
 
   assert {
-    condition     = length(flatten([for x in flatten([for k, p in merge({ for k, p in aws_iam_policy.ci : k => { policy = p.policy } }, { "graveyard-prod-apply-ops" = { policy = jsonencode({ Version = "2012-10-17", Statement = [{ Sid = "Bad", Effect = "Allow", Action = ["iam:CreateServiceLinkedRole", "logs:PutResourcePolicy"], Resource = "arn:aws:iam::123456789012:role/graveyard-prod/graveyard-prod-x", Condition = { StringEquals = { "aws:ResourceTag/Project" = "graveyard" } } }] }) } }) : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : [for a in flatten([try(x.stmt.Action, [])]) : "${x.policy}/${x.stmt.Sid}/${a}" if contains(["iam:CreateServiceLinkedRole", "iam:UpdateAccountPasswordPolicy", "iam:CreateAccountAlias", "s3:PutAccountPublicAccessBlock", "logs:PutResourcePolicy", "cloudfront:CreateCachePolicy", "cloudfront:CreateResponseHeadersPolicy", "lambda:ListFunctions", "lambda:CreateEventSourceMapping"], a) && !(a == "logs:PutResourcePolicy" && endswith(x.policy, "-boundary") && x.stmt.Sid == "ExceptionE10") || startswith(a, "organizations:") || startswith(a, "account:")]])) == 2
+    condition     = length(flatten([for x in flatten([for k, p in merge({ for k, p in aws_iam_policy.ci : k => { policy = p.policy } }, { "graveyard-prod-apply-ops" = { policy = jsonencode({ Version = "2012-10-17", Statement = [{ Sid = "Bad", Effect = "Allow", Action = ["iam:CreateServiceLinkedRole", "logs:PutResourcePolicy"], Resource = "arn:aws:iam::123456789012:role/graveyard-prod/graveyard-prod-x", Condition = { StringEquals = { "aws:ResourceTag/Project" = "graveyard" } } }] }) } }) : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : [for a in flatten([try(x.stmt.Action, [])]) : "${x.policy}/${x.stmt.Sid}/${a}" if contains(["iam:CreateServiceLinkedRole", "iam:UpdateAccountPasswordPolicy", "iam:CreateAccountAlias", "s3:PutAccountPublicAccessBlock", "logs:PutResourcePolicy", "cloudfront:CreateCachePolicy", "cloudfront:CreateResponseHeadersPolicy", "lambda:ListFunctions", "lambda:CreateEventSourceMapping"], a) && !(a == "logs:PutResourcePolicy" && endswith(x.policy, "-boundary-sfn") && x.stmt.Sid == "ExceptionE10") || startswith(a, "organizations:") || startswith(a, "account:")]])) == 2
     error_message = "Both removed actions must be caught."
   }
 }
@@ -288,7 +304,7 @@ run "bad_sample_an_organizations_action" {
   # An account-wide service.
 
   assert {
-    condition     = length(flatten([for x in flatten([for k, p in merge({ for k, p in aws_iam_policy.ci : k => { policy = p.policy } }, { "graveyard-prod-apply-ops" = { policy = jsonencode({ Version = "2012-10-17", Statement = [{ Sid = "Bad", Effect = "Allow", Action = ["organizations:DescribeOrganization"], Resource = "arn:aws:iam::123456789012:role/graveyard-prod/graveyard-prod-x" }] }) } }) : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : [for a in flatten([try(x.stmt.Action, [])]) : "${x.policy}/${x.stmt.Sid}/${a}" if contains(["iam:CreateServiceLinkedRole", "iam:UpdateAccountPasswordPolicy", "iam:CreateAccountAlias", "s3:PutAccountPublicAccessBlock", "logs:PutResourcePolicy", "cloudfront:CreateCachePolicy", "cloudfront:CreateResponseHeadersPolicy", "lambda:ListFunctions", "lambda:CreateEventSourceMapping"], a) && !(a == "logs:PutResourcePolicy" && endswith(x.policy, "-boundary") && x.stmt.Sid == "ExceptionE10") || startswith(a, "organizations:") || startswith(a, "account:")]])) == 1
+    condition     = length(flatten([for x in flatten([for k, p in merge({ for k, p in aws_iam_policy.ci : k => { policy = p.policy } }, { "graveyard-prod-apply-ops" = { policy = jsonencode({ Version = "2012-10-17", Statement = [{ Sid = "Bad", Effect = "Allow", Action = ["organizations:DescribeOrganization"], Resource = "arn:aws:iam::123456789012:role/graveyard-prod/graveyard-prod-x" }] }) } }) : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : [for a in flatten([try(x.stmt.Action, [])]) : "${x.policy}/${x.stmt.Sid}/${a}" if contains(["iam:CreateServiceLinkedRole", "iam:UpdateAccountPasswordPolicy", "iam:CreateAccountAlias", "s3:PutAccountPublicAccessBlock", "logs:PutResourcePolicy", "cloudfront:CreateCachePolicy", "cloudfront:CreateResponseHeadersPolicy", "lambda:ListFunctions", "lambda:CreateEventSourceMapping"], a) && !(a == "logs:PutResourcePolicy" && endswith(x.policy, "-boundary-sfn") && x.stmt.Sid == "ExceptionE10") || startswith(a, "organizations:") || startswith(a, "account:")]])) == 1
     error_message = "organizations:* must be caught."
   }
 }
@@ -312,13 +328,15 @@ run "bad_sample_an_extra_exception" {
       "graveyard-dev-apply-edge-extra/ExceptionE14",
       "graveyard-prod-apply-edge-extra/ExceptionE14",
       "graveyard-dev-apply-ops/ExceptionE7",
-      "graveyard-dev-boundary/ExceptionE1",
-      "graveyard-dev-boundary/ExceptionE2",
+      "graveyard-dev-boundary/ExceptionE1E2",
       "graveyard-dev-boundary/ExceptionE3",
-      "graveyard-dev-boundary/ExceptionE10",
-      "graveyard-dev-boundary/ExceptionE5Profiles",
-      "graveyard-dev-boundary/ExceptionE5ModelNarrate",
-      "graveyard-dev-boundary/ExceptionE5ModelRites",
+      "graveyard-dev-boundary-ai/ExceptionE1E2",
+      "graveyard-dev-boundary-ai/ExceptionE3",
+      "graveyard-dev-boundary-ai/ExceptionE5Profiles",
+      "graveyard-dev-boundary-ai/ExceptionE5Models",
+      "graveyard-dev-boundary-sfn/ExceptionE1E2",
+      "graveyard-dev-boundary-sfn/ExceptionE3",
+      "graveyard-dev-boundary-sfn/ExceptionE10",
       "graveyard-prod-apply-compute/ExceptionE4",
       "graveyard-prod-apply-edge/ExceptionE6",
       "graveyard-dev-apply-compute/ExceptionE8",
@@ -327,19 +345,21 @@ run "bad_sample_an_extra_exception" {
       "graveyard-dev-apply-edge/ExceptionE9",
       "graveyard-prod-apply-edge/ExceptionE9",
       "graveyard-prod-apply-ops/ExceptionE7",
-      "graveyard-prod-boundary/ExceptionE1",
-      "graveyard-prod-boundary/ExceptionE2",
+      "graveyard-prod-boundary/ExceptionE1E2",
       "graveyard-prod-boundary/ExceptionE3",
-      "graveyard-prod-boundary/ExceptionE10",
-      "graveyard-prod-boundary/ExceptionE5Profiles",
-      "graveyard-prod-boundary/ExceptionE5ModelNarrate",
-      "graveyard-prod-boundary/ExceptionE5ModelRites",
+      "graveyard-prod-boundary-ai/ExceptionE1E2",
+      "graveyard-prod-boundary-ai/ExceptionE3",
+      "graveyard-prod-boundary-ai/ExceptionE5Profiles",
+      "graveyard-prod-boundary-ai/ExceptionE5Models",
+      "graveyard-prod-boundary-sfn/ExceptionE1E2",
+      "graveyard-prod-boundary-sfn/ExceptionE3",
+      "graveyard-prod-boundary-sfn/ExceptionE10",
     ])
     error_message = "The exact-list rule must fail when an exception is added."
   }
 
   assert {
-    condition     = toset(flatten([for x in flatten([for k, p in merge({ for k, p in aws_iam_policy.ci : k => { policy = p.policy } }, { "graveyard-dev-boundary" = { policy = jsonencode({ Version = "2012-10-17", Statement = [{ Sid = "ExceptionE9", Effect = "Allow", Action = ["ec2:RunInstances"], Resource = "*" }] }) } }) : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : flatten([try(x.stmt.Action, [])]) if startswith(x.stmt.Sid, "Exception")])) != toset(["xray:PutTraceSegments", "xray:PutTelemetryRecords", "cloudwatch:PutMetricData", "ecr:GetAuthorizationToken", "bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream", "cloudfront:CreateOriginAccessControl", "cloudfront:GetOriginAccessControl", "cloudfront:ListOriginAccessControls", "cloudfront:UpdateOriginAccessControl", "cloudfront:DeleteOriginAccessControl", "states:ValidateStateMachineDefinition", "apigateway:POST", "apigateway:GET", "apigateway:DELETE", "logs:PutResourcePolicy", "logs:CreateLogDelivery", "logs:GetLogDelivery", "logs:UpdateLogDelivery", "logs:DeleteLogDelivery", "logs:ListLogDeliveries", "logs:DescribeResourcePolicies", "logs:DescribeLogGroups"])
+    condition     = toset(flatten([for x in flatten([for k, p in merge({ for k, p in aws_iam_policy.ci : k => { policy = p.policy } }, { "graveyard-dev-boundary" = { policy = jsonencode({ Version = "2012-10-17", Statement = [{ Sid = "ExceptionE9", Effect = "Allow", Action = ["ec2:RunInstances"], Resource = "*" }] }) } }) : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : flatten([try(x.stmt.Action, [])]) if startswith(x.stmt.Sid, "Exception")])) != toset(["xray:PutTraceSegments", "xray:PutTelemetryRecords", "cloudwatch:PutMetricData", "ecr:GetAuthorizationToken", "bedrock:InvokeModel", "cloudfront:CreateOriginAccessControl", "cloudfront:GetOriginAccessControl", "cloudfront:ListOriginAccessControls", "cloudfront:UpdateOriginAccessControl", "cloudfront:DeleteOriginAccessControl", "states:ValidateStateMachineDefinition", "apigateway:POST", "apigateway:GET", "apigateway:DELETE", "logs:PutResourcePolicy", "logs:CreateLogDelivery", "logs:GetLogDelivery", "logs:UpdateLogDelivery", "logs:DeleteLogDelivery", "logs:ListLogDeliveries", "logs:DescribeResourcePolicies", "logs:DescribeLogGroups"])
     error_message = "The approved-actions rule must fail when an action is added."
   }
 }
@@ -357,13 +377,13 @@ run "bad_sample_e5_widened_to_all_eu_regions" {
 run "logs_put_resource_policy_is_for_state_machine_roles_only_never_a_ci_role" {
   command = plan
   assert {
-    condition     = [for x in flatten([for k, p in aws_iam_policy.ci : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : "${x.policy}/${x.stmt.Sid}" if contains(flatten([try(x.stmt.Action, [])]), "logs:PutResourcePolicy")] == ["graveyard-dev-boundary/ExceptionE10", "graveyard-prod-boundary/ExceptionE10"]
+    condition     = [for x in flatten([for k, p in aws_iam_policy.ci : [for s in jsondecode(p.policy).Statement : { policy = k, stmt = s } if s.Effect == "Allow"]]) : "${x.policy}/${x.stmt.Sid}" if contains(flatten([try(x.stmt.Action, [])]), "logs:PutResourcePolicy")] == ["graveyard-dev-boundary-sfn/ExceptionE10", "graveyard-prod-boundary-sfn/ExceptionE10"]
     error_message = "logs:PutResourcePolicy appears only in the boundaries' E10, never in a plan or apply policy."
   }
   assert {
     condition = alltrue([
       for e in ["dev", "prod"] :
-      [for s in jsondecode(aws_iam_policy.ci["graveyard-${e}-boundary"].policy).Statement : s.Condition if s.Sid == "ExceptionE10"][0] == { ArnLike = { "aws:PrincipalArn" = "arn:aws:iam::123456789012:role/graveyard-${e}/graveyard-${e}-*-sfn" } }
+      [for s in jsondecode(aws_iam_policy.ci["graveyard-${e}-boundary-sfn"].policy).Statement : s.Condition if s.Sid == "ExceptionE10"][0] == { ArnLike = { "aws:PrincipalArn" = "arn:aws:iam::123456789012:role/graveyard-${e}/graveyard-${e}-*-sfn" } }
     ])
     error_message = "E10 in the boundary is limited to the env's state machine roles."
   }

@@ -211,6 +211,8 @@ locals {
     ops = [
       "logs:DescribeLogGroups", "cloudwatch:DescribeAlarms", "synthetics:DescribeCanaries",
       "bedrock:ListGuardrails", "bedrock:ListFoundationModels", "bedrock:ListInferenceProfiles",
+      # weekend-rites T0 (D-IAM-6): the first dashboard has never been applied; names only, as the two edge insurance reads.
+      "cloudwatch:ListDashboards",
     ]
   }
 }

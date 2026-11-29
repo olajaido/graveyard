@@ -119,8 +119,8 @@ variable "bedrock_narrate_profile_id" {
   description = "EU inference profile ID that narrate uses (PRD section 10.2). Used only by exception E5 in the workload boundaries, as an exact ARN. If the SSM model ID changes, change this too, in a reviewed bootstrap change (INF-SHARED-6)."
 
   validation {
-    condition     = can(regex("^eu\\.[A-Za-z0-9._:-]+$", var.bedrock_narrate_profile_id))
-    error_message = "The profile ID must start with eu. (never global.) and contain no wildcard."
+    condition     = can(regex("^eu\\.anthropic\\.claude-[A-Za-z0-9._:-]+$", var.bedrock_narrate_profile_id))
+    error_message = "The profile ID must start with eu.anthropic.claude- (never global.) and contain no wildcard: the region-deny exemption of the ai boundary matches that prefix."
   }
 }
 
@@ -130,8 +130,8 @@ variable "bedrock_rites_profile_id" {
   description = "EU inference profile ID that rites use (PRD section 10.2). Used only by exception E5 in the workload boundaries, as an exact ARN (INF-SHARED-6)."
 
   validation {
-    condition     = can(regex("^eu\\.[A-Za-z0-9._:-]+$", var.bedrock_rites_profile_id))
-    error_message = "The profile ID must start with eu. (never global.) and contain no wildcard."
+    condition     = can(regex("^eu\\.anthropic\\.claude-[A-Za-z0-9._:-]+$", var.bedrock_rites_profile_id))
+    error_message = "The profile ID must start with eu.anthropic.claude- (never global.) and contain no wildcard: the region-deny exemption of the ai boundary matches that prefix."
   }
 }
 

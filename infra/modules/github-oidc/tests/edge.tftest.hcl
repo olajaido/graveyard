@@ -91,14 +91,8 @@ run "the_region_denies_of_the_ci_roles_apply_to_direct_calls_only" {
     error_message = "The workload boundaries are not changed: no aws:ViaAWSService in either."
   }
 }
-# R9: the boundaries are 60 characters under the 6,144 limit, so they must not change. 6,066 and 6,084 are the sizes before infra-edge.
-run "the_boundaries_have_not_grown" {
-  command = plan
-  assert {
-    condition     = length(aws_iam_policy.ci["graveyard-dev-boundary"].policy) == 6066 && length(aws_iam_policy.ci["graveyard-prod-boundary"].policy) == 6084
-    error_message = "A boundary changed size. infra-edge must not touch it (design 12.1); if the change is intended, update this test and re-check the 6,144 limit."
-  }
-}
+# R9 pinned the single boundary at 6,066 and 6,084 characters. Amendment A8 (weekend-rites T0) split it in three; the sizes are pinned in
+# tests/boundary_split.tftest.hcl.
 run "e12_is_the_exact_zone_and_this_envs_record_names" {
   command = plan
   assert {
@@ -195,7 +189,7 @@ run "e14_lets_a_web_acl_reference_aws_managed_rule_groups" {
     condition = !anytrue(flatten([
       for k, p in aws_iam_policy.ci : [
         for s in jsondecode(p.policy).Statement : [for a in flatten([try(s.Action, [])]) : startswith(a, "wafv2:") && !can(regex("(?i)^wafv2:(get|list|describe)", a))]
-        if s.Effect == "Allow" && (startswith(k, "graveyard-plan-") || endswith(k, "-boundary"))
+        if s.Effect == "Allow" && (startswith(k, "graveyard-plan-") || strcontains(k, "-boundary"))
       ]
     ]))
     error_message = "The plan role and the boundaries must not have a wafv2 write."

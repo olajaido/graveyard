@@ -385,5 +385,42 @@ class DistributionAcl(GuardCase):
     def test_other_cloudfront_resources_are_ignored(self) -> None:
         self.write("infra/modules/m/main.tf", 'resource "aws_cloudfront_function" "f" {\n  name = "x"\n}\n')
         self.assertEqual(self.findings("distribution-acl"), [])
+AUDIT = '{"entries": [{"type": "aws_sns_topic", "coveredBy": "apply-ops: Sns", "state": "applied"}, {"type": "aws_cloudwatch_dashboard", "coveredBy": "apply-ops: CloudWatch", "state": "documented"}, {"type": "aws_scheduler_schedule", "coveredBy": "apply-compute: Scheduler", "state": "planned"}]}'
+class IamAudit(GuardCase):
+    def test_a_listed_type_passes(self) -> None:
+        self.write("infra/iam-audit.json", AUDIT)
+        self.write("infra/modules/m/main.tf", 'resource "aws_sns_topic" "t" {\n  name = "x"\n}\nresource "aws_cloudwatch_dashboard" "d" {}\n')
+        self.assertEqual(self.findings("iam-audit"), [])
+    def test_an_unlisted_type_fails(self) -> None:
+        self.write("infra/iam-audit.json", AUDIT)
+        self.write("infra/modules/m/main.tf", 'resource "aws_ses_email_identity" "e" {}\n')
+        found = self.findings("iam-audit")
+        self.assertEqual(len(found), 1)
+        self.assertIn("aws_ses_email_identity", found[0].reason)
+    def test_a_planned_entry_does_not_satisfy_the_guard_once_the_resource_exists(self) -> None:
+        self.write("infra/iam-audit.json", AUDIT)
+        self.write("infra/envs/dev/main.tf", 'resource "aws_scheduler_schedule" "s" {}\n')
+        self.assertEqual(len(self.findings("iam-audit")), 1)
+    def test_a_planned_entry_alone_is_fine(self) -> None:
+        self.write("infra/iam-audit.json", AUDIT)
+        self.assertEqual(self.findings("iam-audit"), [])
+    def test_an_empty_covered_by_fails(self) -> None:
+        self.write("infra/iam-audit.json", '{"entries": [{"type": "aws_sns_topic", "coveredBy": " ", "state": "applied"}]}')
+        self.assertEqual(len(self.findings("iam-audit")), 1)
+    def test_a_missing_file_fails_when_a_resource_exists_and_a_broken_file_fails(self) -> None:
+        self.assertEqual(self.findings("iam-audit"), [])
+        self.write("infra/modules/m/main.tf", 'resource "aws_sns_topic" "t" {}\n')
+        self.assertEqual(len(self.findings("iam-audit")), 1)
+        self.write("infra/iam-audit.json", "not json")
+        self.assertEqual(len(self.findings("iam-audit")), 1)
+    def test_a_commented_resource_and_data_sources_and_other_providers_are_ignored(self) -> None:
+        self.write("infra/iam-audit.json", AUDIT)
+        self.write("infra/modules/m/main.tf", '# resource "aws_ses_email_identity" "e" {}\ndata "aws_caller_identity" "c" {}\nresource "random_id" "r" {}\n')
+        self.assertEqual(self.findings("iam-audit"), [])
+    def test_files_outside_infra_and_tests_are_ignored(self) -> None:
+        self.write("infra/iam-audit.json", AUDIT)
+        self.write("docs/x.tf", 'resource "aws_ses_email_identity" "e" {}\n')
+        self.write("infra/modules/m/tests/x.tftest.hcl", 'resource "aws_ses_email_identity" "e" {}\n')
+        self.assertEqual(self.findings("iam-audit"), [])
 if __name__ == "__main__":
     unittest.main()

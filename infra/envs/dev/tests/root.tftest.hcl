@@ -128,8 +128,8 @@ run "every_role_carries_the_env_boundary_and_the_workload_path" {
     error_message = "One api function and seven task functions."
   }
   assert {
-    condition     = module.workflow.sfn_role_boundary_arn == "arn:aws:iam::123456789012:policy/graveyard-ci/graveyard-dev-boundary"
-    error_message = "The boundary ARN is built from the allowed account and the env prefix."
+    condition     = module.workflow.sfn_role_boundary_arn == "arn:aws:iam::123456789012:policy/graveyard-ci/graveyard-dev-boundary-sfn"
+    error_message = "The state machine role carries the sfn boundary, built from the allowed account and the env prefix (amendment A8)."
   }
 }
 run "the_total_reserved_concurrency_is_about_fifty" {

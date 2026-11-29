@@ -1,0 +1,1072 @@
+{
+  "schema": 1,
+  "description": "Every Terraform resource type used under infra/modules, infra/envs and infra/bootstrap, with the provider calls and the policy statement that covers it (weekend-rites iam-plan.md section 4; guard iam-audit in scripts/ci/guards.py). state: applied = applied successfully in this account; documented = covered on paper, never applied (verify on first dev apply); planned = a type a spec will add, not yet used, does NOT satisfy the guard.",
+  "entries": [
+    {
+      "type": "aws_acm_certificate",
+      "calls": {
+        "C": [
+          "acm:RequestCertificate"
+        ],
+        "R": [
+          "acm:DescribeCertificate",
+          "acm:ListTagsForCertificate"
+        ],
+        "U": [
+          "acm:UpdateCertificateOptions"
+        ],
+        "D": [
+          "acm:DeleteCertificate"
+        ]
+      },
+      "tagOnCreate": "acm:AddTagsToCertificate",
+      "onBehalf": "none",
+      "coveredBy": "apply-edge: AcmRequest, AcmTagNew, AcmManage",
+      "state": "applied"
+    },
+    {
+      "type": "aws_acm_certificate_validation",
+      "calls": {
+        "C": [],
+        "R": [
+          "acm:DescribeCertificate"
+        ],
+        "U": [],
+        "D": []
+      },
+      "tagOnCreate": "none",
+      "onBehalf": "none",
+      "coveredBy": "apply-edge: AcmManage",
+      "state": "applied"
+    },
+    {
+      "type": "aws_apigatewayv2_api",
+      "calls": {
+        "C": [
+          "apigateway:POST"
+        ],
+        "R": [
+          "apigateway:GET"
+        ],
+        "U": [
+          "apigateway:PATCH",
+          "apigateway:PUT"
+        ],
+        "D": [
+          "apigateway:DELETE"
+        ]
+      },
+      "tagOnCreate": "apigateway:POST/PUT on /tags/* (E9)",
+      "onBehalf": "none",
+      "coveredBy": "apply-edge: CreateHttpApis, ManageHttpApis, ExceptionE9",
+      "state": "applied"
+    },
+    {
+      "type": "aws_apigatewayv2_integration",
+      "calls": {
+        "C": [
+          "apigateway:POST"
+        ],
+        "R": [
+          "apigateway:GET"
+        ],
+        "U": [
+          "apigateway:PATCH"
+        ],
+        "D": [
+          "apigateway:DELETE"
+        ]
+      },
+      "tagOnCreate": "apigateway:TagResource (stage)",
+      "onBehalf": "none",
+      "coveredBy": "apply-edge: ManageHttpApis, TagHttpApiChildren",
+      "state": "applied"
+    },
+    {
+      "type": "aws_apigatewayv2_route",
+      "calls": {
+        "C": [
+          "apigateway:POST"
+        ],
+        "R": [
+          "apigateway:GET"
+        ],
+        "U": [
+          "apigateway:PATCH"
+        ],
+        "D": [
+          "apigateway:DELETE"
+        ]
+      },
+      "tagOnCreate": "apigateway:TagResource (stage)",
+      "onBehalf": "none",
+      "coveredBy": "apply-edge: ManageHttpApis, TagHttpApiChildren",
+      "state": "applied"
+    },
+    {
+      "type": "aws_apigatewayv2_stage",
+      "calls": {
+        "C": [
+          "apigateway:POST"
+        ],
+        "R": [
+          "apigateway:GET"
+        ],
+        "U": [
+          "apigateway:PATCH"
+        ],
+        "D": [
+          "apigateway:DELETE"
+        ]
+      },
+      "tagOnCreate": "apigateway:TagResource (stage)",
+      "onBehalf": "none",
+      "coveredBy": "apply-edge: ManageHttpApis, TagHttpApiChildren",
+      "state": "applied"
+    },
+    {
+      "type": "aws_bedrock_guardrail",
+      "calls": {
+        "C": [
+          "bedrock:CreateGuardrail"
+        ],
+        "R": [
+          "bedrock:GetGuardrail",
+          "bedrock:ListTagsForResource",
+          "bedrock:ListGuardrails"
+        ],
+        "U": [
+          "bedrock:UpdateGuardrail"
+        ],
+        "D": [
+          "bedrock:DeleteGuardrail"
+        ]
+      },
+      "tagOnCreate": "aws:RequestTag Project and Env; bedrock:TagResource",
+      "onBehalf": "none on the Classic tier without a CMK (D-IAM-4); Standard tier or a CMK would add guardrail-profile or KMS calls",
+      "coveredBy": "apply-ops: CreateGuardrails (resource *), TagNewGuardrails, ManageGuardrails",
+      "state": "documented"
+    },
+    {
+      "type": "aws_bedrock_guardrail_version",
+      "calls": {
+        "C": [
+          "bedrock:CreateGuardrailVersion"
+        ],
+        "R": [
+          "bedrock:GetGuardrail"
+        ],
+        "U": [],
+        "D": [
+          "bedrock:DeleteGuardrail"
+        ]
+      },
+      "tagOnCreate": "none",
+      "onBehalf": "none",
+      "coveredBy": "apply-ops: ManageGuardrails",
+      "state": "documented"
+    },
+    {
+      "type": "aws_budgets_budget",
+      "calls": {
+        "C": [
+          "budgets:CreateBudget"
+        ],
+        "R": [
+          "budgets:ViewBudget"
+        ],
+        "U": [
+          "budgets:ModifyBudget"
+        ],
+        "D": [
+          "budgets:DeleteBudget"
+        ]
+      },
+      "tagOnCreate": "none",
+      "onBehalf": "none",
+      "coveredBy": "bootstrap (maintainer) only; denied to CI by DenyCost",
+      "state": "applied"
+    },
+    {
+      "type": "aws_ce_anomaly_monitor",
+      "calls": {
+        "C": [
+          "ce:*"
+        ],
+        "R": [
+          "ce:*"
+        ],
+        "U": [
+          "ce:*"
+        ],
+        "D": [
+          "ce:*"
+        ]
+      },
+      "tagOnCreate": "none",
+      "onBehalf": "none",
+      "coveredBy": "bootstrap (maintainer) only; denied to CI by DenyCost",
+      "state": "applied"
+    },
+    {
+      "type": "aws_ce_anomaly_subscription",
+      "calls": {
+        "C": [
+          "ce:*"
+        ],
+        "R": [
+          "ce:*"
+        ],
+        "U": [
+          "ce:*"
+        ],
+        "D": [
+          "ce:*"
+        ]
+      },
+      "tagOnCreate": "none",
+      "onBehalf": "none",
+      "coveredBy": "bootstrap (maintainer) only; denied to CI by DenyCost",
+      "state": "applied"
+    },
+    {
+      "type": "aws_ce_cost_allocation_tag",
+      "calls": {
+        "C": [
+          "ce:*"
+        ],
+        "R": [
+          "ce:*"
+        ],
+        "U": [
+          "ce:*"
+        ],
+        "D": [
+          "ce:*"
+        ]
+      },
+      "tagOnCreate": "none",
+      "onBehalf": "none",
+      "coveredBy": "bootstrap (maintainer) only; denied to CI by DenyCost",
+      "state": "applied"
+    },
+    {
+      "type": "aws_cloudfront_distribution",
+      "calls": {
+        "C": [
+          "cloudfront:CreateDistribution"
+        ],
+        "R": [
+          "cloudfront:GetDistribution",
+          "cloudfront:GetDistributionConfig",
+          "cloudfront:ListTagsForResource"
+        ],
+        "U": [
+          "cloudfront:UpdateDistribution",
+          "cloudfront:CreateInvalidation"
+        ],
+        "D": [
+          "cloudfront:DeleteDistribution"
+        ]
+      },
+      "tagOnCreate": "cloudfront:TagResource",
+      "onBehalf": "CloudFront validates the viewer certificate in us-east-1 with the caller's rights (E11: aws:ViaAWSService=false on the region denies)",
+      "coveredBy": "apply-edge: CreateDistributions, ManageDistributions; apply-guard",
+      "state": "applied"
+    },
+    {
+      "type": "aws_cloudfront_function",
+      "calls": {
+        "C": [
+          "cloudfront:CreateFunction"
+        ],
+        "R": [
+          "cloudfront:DescribeFunction",
+          "cloudfront:GetFunction"
+        ],
+        "U": [
+          "cloudfront:UpdateFunction",
+          "cloudfront:PublishFunction"
+        ],
+        "D": [
+          "cloudfront:DeleteFunction"
+        ]
+      },
+      "tagOnCreate": "cloudfront:TagResource",
+      "onBehalf": "none",
+      "coveredBy": "apply-edge: CreateCloudFrontFunctions, ManageCloudFrontFunctions",
+      "state": "applied"
+    },
+    {
+      "type": "aws_cloudfront_origin_access_control",
+      "calls": {
+        "C": [
+          "cloudfront:CreateOriginAccessControl"
+        ],
+        "R": [
+          "cloudfront:GetOriginAccessControl",
+          "cloudfront:ListOriginAccessControls"
+        ],
+        "U": [
+          "cloudfront:UpdateOriginAccessControl"
+        ],
+        "D": [
+          "cloudfront:DeleteOriginAccessControl"
+        ]
+      },
+      "tagOnCreate": "none",
+      "onBehalf": "none",
+      "coveredBy": "apply-edge: ExceptionE6",
+      "state": "applied"
+    },
+    {
+      "type": "aws_cloudwatch_dashboard",
+      "calls": {
+        "C": [
+          "cloudwatch:PutDashboard"
+        ],
+        "R": [
+          "cloudwatch:GetDashboard"
+        ],
+        "U": [
+          "cloudwatch:PutDashboard"
+        ],
+        "D": [
+          "cloudwatch:DeleteDashboards"
+        ]
+      },
+      "tagOnCreate": "none (the resource has no tags)",
+      "onBehalf": "none",
+      "coveredBy": "apply-ops: CloudWatch (dashboard/graveyard-<env>-*); plan-read-ops. cloudwatch:ListDashboards on * as insurance (D-IAM-6)",
+      "state": "documented"
+    },
+    {
+      "type": "aws_cloudwatch_log_group",
+      "calls": {
+        "C": [
+          "logs:CreateLogGroup",
+          "logs:PutRetentionPolicy"
+        ],
+        "R": [
+          "logs:ListTagsForResource",
+          "logs:ListTagsLogGroup",
+          "logs:DescribeLogGroups"
+        ],
+        "U": [
+          "logs:PutRetentionPolicy"
+        ],
+        "D": [
+          "logs:DeleteLogGroup"
+        ]
+      },
+      "tagOnCreate": "logs:TagResource",
+      "onBehalf": "none",
+      "coveredBy": "apply-ops: Logs",
+      "state": "applied"
+    },
+    {
+      "type": "aws_cloudwatch_log_metric_filter",
+      "calls": {
+        "C": [
+          "logs:PutMetricFilter"
+        ],
+        "R": [
+          "logs:DescribeMetricFilters"
+        ],
+        "U": [
+          "logs:PutMetricFilter"
+        ],
+        "D": [
+          "logs:DeleteMetricFilter"
+        ]
+      },
+      "tagOnCreate": "none",
+      "onBehalf": "none",
+      "coveredBy": "apply-ops: Logs",
+      "state": "applied"
+    },
+    {
+      "type": "aws_cloudwatch_metric_alarm",
+      "calls": {
+        "C": [
+          "cloudwatch:PutMetricAlarm"
+        ],
+        "R": [
+          "cloudwatch:DescribeAlarms",
+          "cloudwatch:ListTagsForResource"
+        ],
+        "U": [
+          "cloudwatch:PutMetricAlarm"
+        ],
+        "D": [
+          "cloudwatch:DeleteAlarms"
+        ]
+      },
+      "tagOnCreate": "cloudwatch:TagResource",
+      "onBehalf": "alarm actions publish to the SNS topic by its topic policy",
+      "coveredBy": "apply-ops: CloudWatch, ReadStar; apply-edge-extra: EdgeAlarms (us-east-1)",
+      "state": "applied"
+    },
+    {
+      "type": "aws_dynamodb_table",
+      "calls": {
+        "C": [
+          "dynamodb:CreateTable"
+        ],
+        "R": [
+          "dynamodb:DescribeTable",
+          "dynamodb:DescribeContinuousBackups",
+          "dynamodb:DescribeTimeToLive",
+          "dynamodb:ListTagsOfResource"
+        ],
+        "U": [
+          "dynamodb:UpdateTable",
+          "dynamodb:UpdateTimeToLive",
+          "dynamodb:UpdateContinuousBackups"
+        ],
+        "D": [
+          "dynamodb:DeleteTable"
+        ]
+      },
+      "tagOnCreate": "dynamodb:TagResource",
+      "onBehalf": "DynamoDB calls KMS with the caller's rights for the app key",
+      "coveredBy": "apply-data: DynamoDbTables, KmsUseViaServices, KmsCreateGrant",
+      "state": "applied"
+    },
+    {
+      "type": "aws_iam_openid_connect_provider",
+      "calls": {
+        "C": [
+          "iam:CreateOpenIDConnectProvider"
+        ],
+        "R": [
+          "iam:GetOpenIDConnectProvider"
+        ],
+        "U": [],
+        "D": [
+          "iam:DeleteOpenIDConnectProvider"
+        ]
+      },
+      "tagOnCreate": "none",
+      "onBehalf": "none",
+      "coveredBy": "bootstrap (maintainer), only when create_oidc_provider is true",
+      "state": "applied"
+    },
+    {
+      "type": "aws_iam_policy",
+      "calls": {
+        "C": [
+          "iam:CreatePolicy"
+        ],
+        "R": [
+          "iam:GetPolicy",
+          "iam:GetPolicyVersion",
+          "iam:ListPolicyVersions"
+        ],
+        "U": [
+          "iam:CreatePolicyVersion",
+          "iam:DeletePolicyVersion"
+        ],
+        "D": [
+          "iam:DeletePolicy"
+        ]
+      },
+      "tagOnCreate": "iam:TagPolicy",
+      "onBehalf": "none",
+      "coveredBy": "bootstrap (maintainer): the CI policies and the three workload boundaries; CI never touches /graveyard-ci/ (DenyCiIdentity)",
+      "state": "applied"
+    },
+    {
+      "type": "aws_iam_role",
+      "calls": {
+        "C": [
+          "iam:CreateRole"
+        ],
+        "R": [
+          "iam:GetRole",
+          "iam:ListRolePolicies",
+          "iam:ListAttachedRolePolicies",
+          "iam:ListInstanceProfilesForRole",
+          "iam:ListRoleTags"
+        ],
+        "U": [
+          "iam:UpdateAssumeRolePolicy",
+          "iam:UpdateRole",
+          "iam:PutRolePermissionsBoundary"
+        ],
+        "D": [
+          "iam:DeleteRole"
+        ]
+      },
+      "tagOnCreate": "iam:TagRole (Tags on CreateRole)",
+      "onBehalf": "iam:PassRole of the role to the service is checked against the caller",
+      "coveredBy": "apply-iam: CreateWorkloadRoles (condition: the env's three boundary ARNs), ManageWorkloadRoles, PassWorkloadRoles",
+      "state": "applied"
+    },
+    {
+      "type": "aws_iam_role_policy",
+      "calls": {
+        "C": [
+          "iam:PutRolePolicy"
+        ],
+        "R": [
+          "iam:GetRolePolicy",
+          "iam:ListRolePolicies"
+        ],
+        "U": [
+          "iam:PutRolePolicy"
+        ],
+        "D": [
+          "iam:DeleteRolePolicy"
+        ]
+      },
+      "tagOnCreate": "none",
+      "onBehalf": "none",
+      "coveredBy": "apply-iam: ManageWorkloadRoles",
+      "state": "applied"
+    },
+    {
+      "type": "aws_iam_role_policy_attachment",
+      "calls": {
+        "C": [
+          "iam:AttachRolePolicy"
+        ],
+        "R": [
+          "iam:ListAttachedRolePolicies"
+        ],
+        "U": [],
+        "D": [
+          "iam:DetachRolePolicy"
+        ]
+      },
+      "tagOnCreate": "none",
+      "onBehalf": "none",
+      "coveredBy": "apply-iam: AttachOnlyOwnPolicies; bootstrap (maintainer) for the CI roles",
+      "state": "applied"
+    },
+    {
+      "type": "aws_kms_alias",
+      "calls": {
+        "C": [
+          "kms:CreateAlias"
+        ],
+        "R": [
+          "kms:ListAliases"
+        ],
+        "U": [
+          "kms:UpdateAlias"
+        ],
+        "D": [
+          "kms:DeleteAlias"
+        ]
+      },
+      "tagOnCreate": "none",
+      "onBehalf": "none",
+      "coveredBy": "apply-data: KmsAliases, ReadStar",
+      "state": "applied"
+    },
+    {
+      "type": "aws_kms_key",
+      "calls": {
+        "C": [
+          "kms:CreateKey"
+        ],
+        "R": [
+          "kms:DescribeKey",
+          "kms:GetKeyPolicy",
+          "kms:GetKeyRotationStatus",
+          "kms:ListResourceTags"
+        ],
+        "U": [
+          "kms:EnableKeyRotation",
+          "kms:PutKeyPolicy"
+        ],
+        "D": [
+          "kms:ScheduleKeyDeletion"
+        ]
+      },
+      "tagOnCreate": "kms:TagResource (RequestTag conditions)",
+      "onBehalf": "none",
+      "coveredBy": "apply-data: KmsCreateKey, KmsTagNewKey, KmsManageKeys",
+      "state": "applied"
+    },
+    {
+      "type": "aws_kms_key_policy",
+      "calls": {
+        "C": [
+          "kms:PutKeyPolicy"
+        ],
+        "R": [
+          "kms:GetKeyPolicy"
+        ],
+        "U": [
+          "kms:PutKeyPolicy"
+        ],
+        "D": []
+      },
+      "tagOnCreate": "none",
+      "onBehalf": "none",
+      "coveredBy": "apply-data: KmsManageKeys; bootstrap for the state key",
+      "state": "applied"
+    },
+    {
+      "type": "aws_lambda_alias",
+      "calls": {
+        "C": [
+          "lambda:CreateAlias"
+        ],
+        "R": [
+          "lambda:GetAlias",
+          "lambda:ListAliases"
+        ],
+        "U": [
+          "lambda:UpdateAlias"
+        ],
+        "D": [
+          "lambda:DeleteAlias"
+        ]
+      },
+      "tagOnCreate": "none",
+      "onBehalf": "none",
+      "coveredBy": "apply-compute: Lambda",
+      "state": "applied"
+    },
+    {
+      "type": "aws_lambda_function",
+      "calls": {
+        "C": [
+          "lambda:CreateFunction",
+          "lambda:PublishVersion",
+          "lambda:PutFunctionConcurrency"
+        ],
+        "R": [
+          "lambda:GetFunction",
+          "lambda:GetFunctionConfiguration",
+          "lambda:GetFunctionCodeSigningConfig",
+          "lambda:GetFunctionConcurrency",
+          "lambda:ListVersionsByFunction",
+          "lambda:ListTags"
+        ],
+        "U": [
+          "lambda:UpdateFunctionCode",
+          "lambda:UpdateFunctionConfiguration"
+        ],
+        "D": [
+          "lambda:DeleteFunction"
+        ]
+      },
+      "tagOnCreate": "lambda:TagResource",
+      "onBehalf": "iam:PassRole of the execution role to lambda.amazonaws.com",
+      "coveredBy": "apply-compute: Lambda; apply-iam: PassWorkloadRoles",
+      "state": "applied"
+    },
+    {
+      "type": "aws_lambda_layer_version",
+      "calls": {
+        "C": [
+          "lambda:PublishLayerVersion"
+        ],
+        "R": [
+          "lambda:GetLayerVersion",
+          "lambda:ListLayerVersions"
+        ],
+        "U": [],
+        "D": [
+          "lambda:DeleteLayerVersion"
+        ]
+      },
+      "tagOnCreate": "none",
+      "onBehalf": "none",
+      "coveredBy": "apply-compute: LambdaLayers",
+      "state": "applied"
+    },
+    {
+      "type": "aws_lambda_permission",
+      "calls": {
+        "C": [
+          "lambda:AddPermission"
+        ],
+        "R": [
+          "lambda:GetPolicy"
+        ],
+        "U": [],
+        "D": [
+          "lambda:RemovePermission"
+        ]
+      },
+      "tagOnCreate": "none",
+      "onBehalf": "none",
+      "coveredBy": "apply-compute: Lambda",
+      "state": "applied"
+    },
+    {
+      "type": "aws_route53_record",
+      "calls": {
+        "C": [
+          "route53:ChangeResourceRecordSets"
+        ],
+        "R": [
+          "route53:ListResourceRecordSets",
+          "route53:GetChange",
+          "route53:GetHostedZone"
+        ],
+        "U": [
+          "route53:ChangeResourceRecordSets"
+        ],
+        "D": [
+          "route53:ChangeResourceRecordSets"
+        ]
+      },
+      "tagOnCreate": "none",
+      "onBehalf": "none",
+      "coveredBy": "apply-edge-extra: ExceptionE12, Route53Read, Route53Change",
+      "state": "applied"
+    },
+    {
+      "type": "aws_s3_bucket",
+      "calls": {
+        "C": [
+          "s3:CreateBucket"
+        ],
+        "R": [
+          "s3:ListBucket",
+          "s3:GetBucketLocation",
+          "s3:GetBucketTagging"
+        ],
+        "U": [
+          "s3:PutBucketTagging"
+        ],
+        "D": [
+          "s3:DeleteBucket"
+        ]
+      },
+      "tagOnCreate": "s3:TagResource",
+      "onBehalf": "S3 calls KMS on object writes",
+      "coveredBy": "apply-data: S3Buckets",
+      "state": "applied"
+    },
+    {
+      "type": "aws_s3_bucket_cors_configuration",
+      "calls": {
+        "C": [
+          "s3:PutBucketCORS"
+        ],
+        "R": [
+          "s3:GetBucketCORS"
+        ],
+        "U": [
+          "s3:PutBucketCORS"
+        ],
+        "D": [
+          "s3:PutBucketCORS (DeleteBucketCors)"
+        ]
+      },
+      "tagOnCreate": "none",
+      "onBehalf": "none",
+      "coveredBy": "apply-data: S3Buckets",
+      "state": "documented"
+    },
+    {
+      "type": "aws_s3_bucket_lifecycle_configuration",
+      "calls": {
+        "C": [
+          "s3:PutLifecycleConfiguration"
+        ],
+        "R": [
+          "s3:GetLifecycleConfiguration"
+        ],
+        "U": [
+          "s3:PutLifecycleConfiguration"
+        ],
+        "D": [
+          "s3:PutLifecycleConfiguration"
+        ]
+      },
+      "tagOnCreate": "none",
+      "onBehalf": "none",
+      "coveredBy": "apply-data: S3Buckets",
+      "state": "applied"
+    },
+    {
+      "type": "aws_s3_bucket_ownership_controls",
+      "calls": {
+        "C": [
+          "s3:PutBucketOwnershipControls"
+        ],
+        "R": [
+          "s3:GetBucketOwnershipControls"
+        ],
+        "U": [
+          "s3:PutBucketOwnershipControls"
+        ],
+        "D": [
+          "s3:PutBucketOwnershipControls"
+        ]
+      },
+      "tagOnCreate": "none",
+      "onBehalf": "none",
+      "coveredBy": "apply-data: S3Buckets",
+      "state": "applied"
+    },
+    {
+      "type": "aws_s3_bucket_policy",
+      "calls": {
+        "C": [
+          "s3:PutBucketPolicy"
+        ],
+        "R": [
+          "s3:GetBucketPolicy"
+        ],
+        "U": [
+          "s3:PutBucketPolicy"
+        ],
+        "D": [
+          "s3:DeleteBucketPolicy"
+        ]
+      },
+      "tagOnCreate": "none",
+      "onBehalf": "none",
+      "coveredBy": "apply-data: S3Buckets",
+      "state": "applied"
+    },
+    {
+      "type": "aws_s3_bucket_public_access_block",
+      "calls": {
+        "C": [
+          "s3:PutBucketPublicAccessBlock"
+        ],
+        "R": [
+          "s3:GetBucketPublicAccessBlock"
+        ],
+        "U": [
+          "s3:PutBucketPublicAccessBlock"
+        ],
+        "D": [
+          "s3:PutBucketPublicAccessBlock"
+        ]
+      },
+      "tagOnCreate": "none",
+      "onBehalf": "none",
+      "coveredBy": "apply-data: S3Buckets",
+      "state": "applied"
+    },
+    {
+      "type": "aws_s3_bucket_server_side_encryption_configuration",
+      "calls": {
+        "C": [
+          "s3:PutEncryptionConfiguration"
+        ],
+        "R": [
+          "s3:GetEncryptionConfiguration"
+        ],
+        "U": [
+          "s3:PutEncryptionConfiguration"
+        ],
+        "D": [
+          "s3:PutEncryptionConfiguration"
+        ]
+      },
+      "tagOnCreate": "none",
+      "onBehalf": "none",
+      "coveredBy": "apply-data: S3Buckets",
+      "state": "applied"
+    },
+    {
+      "type": "aws_s3_bucket_versioning",
+      "calls": {
+        "C": [
+          "s3:PutBucketVersioning"
+        ],
+        "R": [
+          "s3:GetBucketVersioning"
+        ],
+        "U": [
+          "s3:PutBucketVersioning"
+        ],
+        "D": [
+          "s3:PutBucketVersioning"
+        ]
+      },
+      "tagOnCreate": "none",
+      "onBehalf": "none",
+      "coveredBy": "apply-data: S3Buckets",
+      "state": "applied"
+    },
+    {
+      "type": "aws_scheduler_schedule",
+      "calls": {
+        "C": [
+          "scheduler:CreateSchedule"
+        ],
+        "R": [
+          "scheduler:GetSchedule"
+        ],
+        "U": [
+          "scheduler:UpdateSchedule"
+        ],
+        "D": [
+          "scheduler:DeleteSchedule"
+        ]
+      },
+      "tagOnCreate": "none",
+      "onBehalf": "iam:PassRole of the schedule role to scheduler.amazonaws.com is checked against the caller",
+      "coveredBy": "apply-compute: Scheduler (schedule/graveyard-<env>-*: the schedule MUST be in a group named graveyard-<env>-*; the default group is outside the pattern); apply-iam: PassWorkloadRoles",
+      "state": "documented"
+    },
+    {
+      "type": "aws_scheduler_schedule_group",
+      "calls": {
+        "C": [
+          "scheduler:CreateScheduleGroup"
+        ],
+        "R": [
+          "scheduler:GetScheduleGroup",
+          "scheduler:ListTagsForResource"
+        ],
+        "U": [],
+        "D": [
+          "scheduler:DeleteScheduleGroup"
+        ]
+      },
+      "tagOnCreate": "scheduler:TagResource",
+      "onBehalf": "none",
+      "coveredBy": "apply-compute: Scheduler (schedule-group/graveyard-<env>-*)",
+      "state": "documented"
+    },
+    {
+      "type": "aws_secretsmanager_secret",
+      "calls": {
+        "C": [
+          "secretsmanager:CreateSecret"
+        ],
+        "R": [
+          "secretsmanager:DescribeSecret",
+          "secretsmanager:GetResourcePolicy",
+          "secretsmanager:ListSecretVersionIds"
+        ],
+        "U": [
+          "secretsmanager:UpdateSecret"
+        ],
+        "D": [
+          "secretsmanager:DeleteSecret"
+        ]
+      },
+      "tagOnCreate": "secretsmanager:TagResource",
+      "onBehalf": "Secrets Manager calls KMS GenerateDataKey, Decrypt, DescribeKey and CreateGrant as the caller",
+      "coveredBy": "apply-data: SecretContainers, KmsUseViaServices, KmsCreateGrant. Values are put by hand (DenySecretValues).",
+      "state": "applied"
+    },
+    {
+      "type": "aws_sfn_alias",
+      "calls": {
+        "C": [
+          "states:CreateStateMachineAlias"
+        ],
+        "R": [
+          "states:DescribeStateMachineAlias"
+        ],
+        "U": [
+          "states:UpdateStateMachineAlias"
+        ],
+        "D": [
+          "states:DeleteStateMachineAlias"
+        ]
+      },
+      "tagOnCreate": "none",
+      "onBehalf": "none",
+      "coveredBy": "apply-compute: StepFunctions",
+      "state": "applied"
+    },
+    {
+      "type": "aws_sfn_state_machine",
+      "calls": {
+        "C": [
+          "states:CreateStateMachine",
+          "states:PublishStateMachineVersion"
+        ],
+        "R": [
+          "states:DescribeStateMachine",
+          "states:ListStateMachineVersions",
+          "states:ListTagsForResource"
+        ],
+        "U": [
+          "states:UpdateStateMachine"
+        ],
+        "D": [
+          "states:DeleteStateMachine"
+        ]
+      },
+      "tagOnCreate": "states:TagResource",
+      "onBehalf": "iam:PassRole of the state machine role; ValidateStateMachineDefinition on every changed definition (E8); log-delivery rights of the role checked (E10)",
+      "coveredBy": "apply-compute: StepFunctions, ExceptionE8; apply-iam: PassWorkloadRoles",
+      "state": "applied"
+    },
+    {
+      "type": "aws_sns_topic",
+      "calls": {
+        "C": [
+          "sns:CreateTopic"
+        ],
+        "R": [
+          "sns:GetTopicAttributes",
+          "sns:ListTagsForResource"
+        ],
+        "U": [
+          "sns:SetTopicAttributes"
+        ],
+        "D": [
+          "sns:DeleteTopic"
+        ]
+      },
+      "tagOnCreate": "sns:TagResource",
+      "onBehalf": "none",
+      "coveredBy": "apply-ops: Sns; apply-edge-extra: EdgeTopic (us-east-1)",
+      "state": "applied"
+    },
+    {
+      "type": "aws_ssm_parameter",
+      "calls": {
+        "C": [
+          "ssm:PutParameter"
+        ],
+        "R": [
+          "ssm:GetParameter",
+          "ssm:ListTagsForResource",
+          "ssm:DescribeParameters"
+        ],
+        "U": [
+          "ssm:PutParameter"
+        ],
+        "D": [
+          "ssm:DeleteParameter"
+        ]
+      },
+      "tagOnCreate": "ssm:AddTagsToResource",
+      "onBehalf": "none",
+      "coveredBy": "apply-data: Ssm, ReadStar",
+      "state": "applied"
+    },
+    {
+      "type": "aws_wafv2_web_acl",
+      "calls": {
+        "C": [
+          "wafv2:CreateWebACL"
+        ],
+        "R": [
+          "wafv2:GetWebACL",
+          "wafv2:ListTagsForResource"
+        ],
+        "U": [
+          "wafv2:UpdateWebACL"
+        ],
+        "D": [
+          "wafv2:DeleteWebACL"
+        ]
+      },
+      "tagOnCreate": "wafv2:TagResource",
+      "onBehalf": "CreateWebACL and UpdateWebACL are also authorised on global/managedruleset/*/* when the ACL references an AWS managed rule group (E14)",
+      "coveredBy": "apply-edge: Waf; apply-edge-extra: ExceptionE14",
+      "state": "applied"
+    }
+  ]
+}
