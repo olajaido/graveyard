@@ -90,3 +90,22 @@ variable "scan_rate_limit" {
   default     = 20
   description = "Most POST /v1/scans requests one IP may make in 5 minutes before the Edge ACL blocks it with 429 (EDGE-WAF-2). WAF accepts 10 or more."
 }
+
+variable "bedrock_narrate_profile_id" {
+  type        = string
+  default     = "eu.anthropic.claude-haiku-5-5"
+  description = "The EU inference profile ID the narrate path calls, written to SSM and read by the narrate function (weekend-p1 WP1-NAR-2). The default equals the one in infra/bootstrap/variables.tf, so the profile in IAM and the one the code calls cannot differ; a CI guard (T3.5) keeps the two defaults equal."
+  validation {
+    condition     = can(regex("^eu\\.[A-Za-z0-9._:-]+$", var.bedrock_narrate_profile_id))
+    error_message = "The profile ID must start with eu. (never global.) and contain no wildcard."
+  }
+}
+variable "bedrock_rites_profile_id" {
+  type        = string
+  default     = "eu.anthropic.claude-sonnet-5-5"
+  description = "The EU inference profile ID reserved for the later LLM task of the rites path, written to SSM. Default as in infra/bootstrap/variables.tf."
+  validation {
+    condition     = can(regex("^eu\\.[A-Za-z0-9._:-]+$", var.bedrock_rites_profile_id))
+    error_message = "The profile ID must start with eu. (never global.) and contain no wildcard."
+  }
+}

@@ -65,10 +65,15 @@ locals {
     "limits/max-manifest-bytes"  = tostring(var.limits.max_manifest_bytes)
     "limits/max-file-bytes"      = tostring(var.limits.max_file_bytes)
     "limits/max-purls"           = tostring(var.limits.max_purls)
+    "limits/max-sbom-bytes"      = tostring(var.limits.max_sbom_bytes)
     "sources/contact"            = var.contact
     "rites/allowed-repos"        = var.rites_allowed_repos
     "rites/pr-per-hour"          = tostring(var.rites_pr_per_hour)
     "rites/pr-per-repo-per-hour" = tostring(var.rites_pr_per_repo_per_hour)
+    # The model IDs a runtime reads (tech.md: model IDs come from SSM, not code). Their defaults come from the same
+    # variables the bootstrap uses for the boundary profiles, so IAM and the code cannot name different profiles (T3.5).
+    "bedrock/narrate-model" = var.bedrock_narrate_profile_id
+    "bedrock/rites-model"   = var.bedrock_rites_profile_id
   }
   # The feature flags of the three weekend specs (weekend-rites WR-FLAG-1). Keep in step with backend/core/flags.py (a test compares).
   flag_names = ["rites", "seal", "narrate", "report", "upload", "vigil", "seance", "necromancy", "vigil-schedule"]
@@ -174,6 +179,20 @@ resource "aws_s3_bucket_policy" "artefacts" {
   policy     = local.bucket_policy
   depends_on = [aws_s3_bucket_public_access_block.artefacts]
 }
+# CORS for the browser POST of an SBOM upload (weekend-p1 T1.5, design 8.3, WP1-UPL-1). Exactly one rule: POST only,
+# the site origin of this env, the Content-Type header only, a 5-minute preflight cache. The presigned POST policy
+# enforces the size, the type and the SSE header; CORS only lets the browser make the call. The only header a
+# browser sends on the form POST is the automatic multipart Content-Type: every S3 field (the policy, the
+# signatures, x-amz-server-side-encryption) travels in the form body, never as a header, so no wildcard is needed.
+resource "aws_s3_bucket_cors_configuration" "artefacts" {
+  bucket = aws_s3_bucket.artefacts.id
+  cors_rule {
+    allowed_methods = ["POST"]
+    allowed_origins = var.upload_allowed_origins
+    allowed_headers = ["Content-Type"]
+    max_age_seconds = 300
+  }
+}
 resource "aws_s3_bucket_lifecycle_configuration" "artefacts" {
   bucket = aws_s3_bucket.artefacts.id
   # scans/ holds manifests, SBOMs and graph files: expire after 7 days (security.md data retention).
@@ -237,6 +256,27 @@ resource "aws_ssm_parameter" "config" {
   type     = "String"
   value    = each.value
   # checkov:skip=CKV2_AWS_34:Runtime config, not secrets (security.md: SSM holds config, Secrets Manager holds secrets).
+}
+# The Bedrock token caps (weekend-p1 WP1-NAR-7): written once with their assumed defaults, then measured in T4.3
+# (V-P1-7) and changed by hand in SSM. A value a person sets by hand is never rewritten by Terraform, so both carry
+# ignore_changes (the manual-values guard of scripts/ci/guards.py checks the family).
+resource "aws_ssm_parameter" "bedrock_scan_token_cap" {
+  name  = "${local.ssm_prefix}/bedrock/scan-token-cap"
+  type  = "String"
+  value = tostring(var.bedrock_scan_token_cap)
+  # checkov:skip=CKV2_AWS_34:A cap, not a secret (security.md).
+  lifecycle {
+    ignore_changes = [value]
+  }
+}
+resource "aws_ssm_parameter" "bedrock_daily_token_cap" {
+  name  = "${local.ssm_prefix}/bedrock/daily-token-cap"
+  type  = "String"
+  value = tostring(var.bedrock_daily_token_cap)
+  # checkov:skip=CKV2_AWS_34:A cap, not a secret (security.md).
+  lifecycle {
+    ignore_changes = [value]
+  }
 }
 resource "aws_ssm_parameter" "kill_switch" {
   name  = "${local.ssm_prefix}/kill-switch"

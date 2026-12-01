@@ -190,6 +190,24 @@ class BrokenCi(unittest.TestCase):
     def test_the_matrices_name_every_edge_module(self) -> None:
         for name in ("edge-cert", "edge-waf", "edge-site", "edge-api", "edge-alarms"):
             self.assertEqual(CI.count(f"          - infra/modules/{name}\n"), 2, name)
+
+    def test_the_matrices_name_the_new_p1_module_roots(self) -> None:
+        for name in ("ai", "jobs"):
+            self.assertEqual(CI.count(f"          - infra/modules/{name}\n"), 2, name)
+    def test_ci_ok_missing_a_needed_job(self) -> None:
+        self.assertCaught(self.broken("needs: [kiro-not-ignored, changes, guards, tf-fmt, tf-validate, tf-test, tflint, checkov, actionlint, edge-function, web, plan-dev, plan-prod]",
+                                      "needs: [kiro-not-ignored, changes, guards, tf-fmt, tf-validate, tf-test, tflint, checkov, actionlint, edge-function, web, plan-dev]"), "ci-ok: must need every non-deploy job")
+    def test_ci_ok_needing_the_deploy_job(self) -> None:
+        self.assertCaught(self.broken("needs: [kiro-not-ignored, changes, guards, tf-fmt, tf-validate, tf-test, tflint, checkov, actionlint, edge-function, web, plan-dev, plan-prod]",
+                                      "needs: [kiro-not-ignored, changes, guards, tf-fmt, tf-validate, tf-test, tflint, checkov, actionlint, edge-function, web, plan-dev, plan-prod, deploy]"), "ci-ok: must need every non-deploy job")
+    def test_ci_ok_not_running_always(self) -> None:
+        self.assertCaught(self.broken("    if: always()\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5", "    if: needs.plan-dev.result == 'success'\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5"), "ci-ok: must run with if: always()")
+    def test_ci_ok_ignoring_a_cancelled_job(self) -> None:
+        self.assertCaught(self.broken("if: \"contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')\"", "if: \"contains(needs.*.result, 'failure')\""), "cancelled")
+    def test_ci_ok_without_the_fail_step(self) -> None:
+        self.assertCaught(self.broken("        if: \"contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')\"\n        run: exit 1\n      - name: Every check passed or was skipped", "      - name: Every check passed or was skipped"), "exits 1")
+    def test_a_job_that_needs_ci_ok(self) -> None:
+        self.assertCaught(self.broken("  changes:\n    runs-on: ubuntu-24.04", "  changes:\n    needs: ci-ok\n    runs-on: ubuntu-24.04"), "no job may need ci-ok")
 class BrokenDeploy(unittest.TestCase):
     def broken(self, old: str, new: str) -> list:
         self.assertIn(old, DEPLOY, f"the sample's anchor is gone: {old!r}")

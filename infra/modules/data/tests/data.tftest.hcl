@@ -24,10 +24,11 @@ override_resource {
   }
 }
 variables {
-  name_prefix = "graveyard-dev"
-  env         = "dev"
-  account_id  = "123456789012"
-  contact     = "ops@example.org"
+  name_prefix            = "graveyard-dev"
+  env                    = "dev"
+  account_id             = "123456789012"
+  contact                = "ops@example.org"
+  upload_allowed_origins = ["https://dev.lastrites.dev"]
 }
 run "the_table_is_a_single_on_demand_table_with_ttl_pitr_and_the_cmk" {
   command = plan
@@ -130,10 +131,13 @@ run "the_parameters_are_under_the_env_path_with_the_default_limits" {
       "/graveyard/dev/limits/max-manifest-bytes"  = "10485760"
       "/graveyard/dev/limits/max-file-bytes"      = "5242880"
       "/graveyard/dev/limits/max-purls"           = "2000"
+      "/graveyard/dev/limits/max-sbom-bytes"      = "5242880"
       "/graveyard/dev/sources/contact"            = "ops@example.org"
       "/graveyard/dev/rites/allowed-repos"        = "olajaido/haunted-house"
       "/graveyard/dev/rites/pr-per-hour"          = "10"
       "/graveyard/dev/rites/pr-per-repo-per-hour" = "3"
+      "/graveyard/dev/bedrock/narrate-model"      = "eu.anthropic.claude-haiku-5-5"
+      "/graveyard/dev/bedrock/rites-model"        = "eu.anthropic.claude-sonnet-5-5"
     }
     error_message = "The limits, the contact and the rites limits are SSM parameters (SB-CFG-1)."
   }
@@ -224,4 +228,48 @@ run "a_malformed_allow_list_is_rejected" {
     rites_allowed_repos = "https://github.com/a/b"
   }
   expect_failures = [var.rites_allowed_repos]
+}
+
+run "the_bucket_cors_is_one_post_rule_for_the_named_origins" {
+  command = plan
+  assert {
+    condition     = length(aws_s3_bucket_cors_configuration.artefacts.cors_rule) == 1
+    error_message = "Exactly one CORS rule on the artefacts bucket (T1.5)."
+  }
+  assert {
+    condition     = one(aws_s3_bucket_cors_configuration.artefacts.cors_rule).allowed_methods == toset(["POST"]) && one(aws_s3_bucket_cors_configuration.artefacts.cors_rule).allowed_origins == toset(["https://dev.lastrites.dev"]) && one(aws_s3_bucket_cors_configuration.artefacts.cors_rule).allowed_headers == toset(["Content-Type"]) && one(aws_s3_bucket_cors_configuration.artefacts.cors_rule).max_age_seconds == 300
+    error_message = "POST only, the site origin only, the Content-Type header only, a five-minute cache (WP1-UPL-1, design 8.3)."
+  }
+}
+
+run "the_bedrock_parameters_and_the_caps_are_written_with_the_env_prefix" {
+  command = plan
+  assert {
+    condition     = aws_ssm_parameter.config["bedrock/narrate-model"].name == "/graveyard/dev/bedrock/narrate-model" && aws_ssm_parameter.config["bedrock/narrate-model"].value == "eu.anthropic.claude-haiku-5-5"
+    error_message = "The narrate model parameter is under /graveyard/<env>/bedrock/ and holds the EU profile ID (WP1-NAR-2)."
+  }
+  assert {
+    condition     = aws_ssm_parameter.config["bedrock/rites-model"].value == "eu.anthropic.claude-sonnet-5-5"
+    error_message = "The reserved rites model parameter."
+  }
+  assert {
+    condition     = aws_ssm_parameter.bedrock_scan_token_cap.name == "/graveyard/dev/bedrock/scan-token-cap" && aws_ssm_parameter.bedrock_daily_token_cap.name == "/graveyard/dev/bedrock/daily-token-cap" && aws_ssm_parameter.config["limits/max-sbom-bytes"].value == "5242880"
+    error_message = "The caps and the SBOM size limit sit under /graveyard/<env>/ (WP1-NAR-7, WP1-UPL-1)."
+  }
+}
+
+run "a_profile_without_the_eu_prefix_is_rejected" {
+  command = plan
+  variables {
+    bedrock_narrate_profile_id = "global.anthropic.claude-haiku-5-5"
+  }
+  expect_failures = [var.bedrock_narrate_profile_id]
+}
+
+run "an_upload_origin_that_is_not_an_https_site_is_rejected" {
+  command = plan
+  variables {
+    upload_allowed_origins = ["http://dev.lastrites.dev"]
+  }
+  expect_failures = [var.upload_allowed_origins]
 }

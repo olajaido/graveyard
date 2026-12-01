@@ -5,13 +5,17 @@
 module "data" {
   source = "../../modules/data"
 
-  name_prefix  = local.name_prefix
-  env          = local.env
-  account_id   = local.account_id
-  partition    = local.partition
-  region       = var.region
-  contact      = var.sources_contact
-  flag_initial = local.flag_initial
+  name_prefix                = local.name_prefix
+  env                        = local.env
+  account_id                 = local.account_id
+  partition                  = local.partition
+  region                     = var.region
+  contact                    = var.sources_contact
+  flag_initial               = local.flag_initial
+  bedrock_narrate_profile_id = var.bedrock_narrate_profile_id
+  bedrock_rites_profile_id   = var.bedrock_rites_profile_id
+  # The upload origin is the site URL of this env, from the edge module's output, never a literal (T1.5).
+  upload_allowed_origins = [module.edge_site.site_url]
 }
 module "github_app" {
   source = "../../modules/github-app"
@@ -81,6 +85,24 @@ module "api" {
   lambda_zip_path           = var.lambda_zip_path
   lambda_zip_sha256         = var.lambda_zip_sha256
   cors_allowed_origins      = var.cors_allowed_origins
+}
+module "jobs" {
+  source = "../../modules/jobs"
+
+  name_prefix  = local.name_prefix
+  env          = local.env
+  account_id   = local.account_id
+  partition    = local.partition
+  boundary_arn = local.boundary_arn
+  # T1 creates the group and the role only; the canary schedule and its alias come with T2.
+  invoke_function_arns = []
+}
+# The Bedrock guardrail of narrate (weekend-p1 T1.2). Created in both envs; the narrate feature itself stays behind its flag.
+module "ai" {
+  source = "../../modules/ai"
+
+  name_prefix = local.name_prefix
+  env         = local.env
 }
 module "observability" {
   source = "../../modules/observability"

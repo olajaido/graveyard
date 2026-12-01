@@ -123,6 +123,8 @@ jobs:
           - infra/modules/api
           - infra/modules/data
           - infra/modules/github-app
+          - infra/modules/ai
+          - infra/modules/jobs
           - infra/modules/lambda-function
           - infra/modules/observability
           - infra/modules/workflow
@@ -162,6 +164,8 @@ jobs:
           - infra/modules/api
           - infra/modules/data
           - infra/modules/github-app
+          - infra/modules/ai
+          - infra/modules/jobs
           - infra/modules/lambda-function
           - infra/modules/observability
           - infra/modules/workflow
@@ -423,3 +427,20 @@ jobs:
       web_changed: ${{ needs.changes.outputs.web }}
     secrets:
       AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+  # The gate the branch protection rule requires: one green check for every check job, whatever the path filters
+  # skipped. It needs every other job except the deploy jobs (which have their own gate: the plans' results) and
+  # itself. always() because a needed job's failure must not skip the verdict; skipped counts as pass (a web-only
+  # change skips the whole infra side, and a plan is skipped for forks by design).
+  ci-ok:
+    needs: [kiro-not-ignored, changes, guards, tf-fmt, tf-validate, tf-test, tflint, checkov, actionlint, edge-function, web, plan-dev, plan-prod]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Fail if any needed job failed or was cancelled
+        if: "contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')"
+        run: exit 1
+      - name: Every check passed or was skipped
+        run: echo "ci-ok passed (every needed job succeeded or was skipped)"

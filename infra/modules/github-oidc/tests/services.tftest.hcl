@@ -487,3 +487,87 @@ run "http_api_children_are_tagged_with_this_envs_tags_only" {
     error_message = "Tagging a stage (or any HTTP API child) needs this env's Project and Env request tags; untagging needs them on the resource."
   }
 }
+
+# weekend-p1 T1: the four never-applied resource types (guardrail, scheduler group/schedule, dashboard, bucket CORS)
+# are covered by Sids that already exist, scoped by graveyard-<env> names or the Project/Env tags. This run pins the
+# exact statements, so a later widening or narrowing is a reviewed change (iam-plan 4.1 rows 8, 9, 10, 12).
+run "the_four_never_applied_resource_types_are_covered_by_existing_least_privilege_sids" {
+  command = plan
+
+  assert {
+    condition = alltrue([
+      for e in ["dev", "prod"] : (
+        [for s in jsondecode(aws_iam_policy.ci["graveyard-${e}-apply-ops"].policy).Statement : s if s.Sid == "CloudWatch"][0] == {
+          Sid      = "CloudWatch"
+          Effect   = "Allow"
+          Action   = ["cloudwatch:PutMetricAlarm", "cloudwatch:DeleteAlarms", "cloudwatch:PutDashboard", "cloudwatch:DeleteDashboards", "cloudwatch:TagResource", "cloudwatch:UntagResource", "cloudwatch:GetDashboard", "cloudwatch:ListTagsForResource"]
+          Resource = ["arn:aws:cloudwatch:eu-west-2:123456789012:alarm:graveyard-${e}-*", "arn:aws:cloudwatch::123456789012:dashboard/graveyard-${e}-*"]
+        }
+      )
+    ])
+    error_message = "aws_cloudwatch_dashboard (row 8): PutDashboard/GetDashboard/DeleteDashboards on dashboard/graveyard-<env>-* and the alarms; no other CloudWatch action."
+  }
+
+  assert {
+    condition = alltrue([
+      for e in ["dev", "prod"] : (
+        flatten([try([for s in jsondecode(aws_iam_policy.ci["graveyard-${e}-apply-ops"].policy).Statement : s if s.Sid == "CreateGuardrails"][0].Resource, [])]) == ["*"] &&
+        [for s in jsondecode(aws_iam_policy.ci["graveyard-${e}-apply-ops"].policy).Statement : s if s.Sid == "CreateGuardrails"][0].Action == ["bedrock:CreateGuardrail"] &&
+        [for s in jsondecode(aws_iam_policy.ci["graveyard-${e}-apply-ops"].policy).Statement : s if s.Sid == "ManageGuardrails"][0] == {
+          Sid       = "ManageGuardrails"
+          Effect    = "Allow"
+          Action    = ["bedrock:UpdateGuardrail", "bedrock:DeleteGuardrail", "bedrock:CreateGuardrailVersion", "bedrock:TagResource", "bedrock:UntagResource", "bedrock:GetGuardrail", "bedrock:ListTagsForResource"]
+          Resource  = ["arn:aws:bedrock:eu-west-2:123456789012:guardrail/*"]
+          Condition = { StringEquals = { "aws:ResourceTag/Env" = e, "aws:ResourceTag/Project" = "graveyard" } }
+        }
+      )
+    ])
+    error_message = "aws_bedrock_guardrail and _version (row 9): CreateGuardrail on * with the request tags only; manage on guardrail/* with the ResourceTag condition of this env."
+  }
+
+  assert {
+    condition = alltrue([
+      for e in ["dev", "prod"] : (
+        [for s in jsondecode(aws_iam_policy.ci["graveyard-${e}-apply-compute"].policy).Statement : s if s.Sid == "Scheduler"][0] == {
+          Sid      = "Scheduler"
+          Effect   = "Allow"
+          Action   = ["scheduler:CreateSchedule", "scheduler:UpdateSchedule", "scheduler:DeleteSchedule", "scheduler:CreateScheduleGroup", "scheduler:DeleteScheduleGroup", "scheduler:TagResource", "scheduler:UntagResource", "scheduler:GetSchedule", "scheduler:GetScheduleGroup", "scheduler:ListTagsForResource"]
+          Resource = ["arn:aws:scheduler:eu-west-2:123456789012:schedule/graveyard-${e}-*", "arn:aws:scheduler:eu-west-2:123456789012:schedule-group/graveyard-${e}-*"]
+        } &&
+        [for s in jsondecode(aws_iam_policy.ci["graveyard-${e}-apply-iam"].policy).Statement : s if s.Sid == "PassWorkloadRoles"][0].Condition.StringEquals["iam:PassedToService"] == ["lambda.amazonaws.com", "states.amazonaws.com", "scheduler.amazonaws.com", "apigateway.amazonaws.com", "synthetics.amazonaws.com"]
+      )
+    ])
+    error_message = "aws_scheduler_schedule_group and _schedule (row 10): the group and the schedule ARNs of this env only (V-IAM-3), and PassRole to scheduler.amazonaws.com."
+  }
+
+  assert {
+    condition = alltrue([
+      for e in ["dev", "prod"] : (
+        [for s in jsondecode(aws_iam_policy.ci["graveyard-${e}-apply-data"].policy).Statement : s if s.Sid == "S3Buckets"][0].Resource == ["arn:aws:s3:::graveyard-${e}-*"] &&
+        contains([for s in jsondecode(aws_iam_policy.ci["graveyard-${e}-apply-data"].policy).Statement : s if s.Sid == "S3Buckets"][0].Action, "s3:PutBucketCORS") &&
+        contains([for s in jsondecode(aws_iam_policy.ci["graveyard-${e}-apply-data"].policy).Statement : s if s.Sid == "S3Buckets"][0].Action, "s3:GetBucketCORS")
+      )
+    ])
+    error_message = "aws_s3_bucket_cors_configuration (row 12): PutBucketCORS and GetBucketCORS on this env's buckets only."
+  }
+
+  assert {
+    condition = (
+      contains([for s in jsondecode(aws_iam_policy.ci["graveyard-plan-read-ops"].policy).Statement : s if s.Sid == "ReadStar"][0].Action, "cloudwatch:ListDashboards") &&
+      contains([for s in jsondecode(aws_iam_policy.ci["graveyard-plan-read-ops"].policy).Statement : s if s.Sid == "CloudWatch"][0].Action, "cloudwatch:GetDashboard")
+    )
+    error_message = "The plan role reads dashboard names and definitions (D-IAM-6)."
+  }
+
+  assert {
+    condition = (
+      [for s in jsondecode(aws_iam_policy.ci["graveyard-plan-read-compute"].policy).Statement : s if s.Sid == "Scheduler"][0].Resource == [
+        "arn:aws:scheduler:eu-west-2:123456789012:schedule/graveyard-dev-*",
+        "arn:aws:scheduler:eu-west-2:123456789012:schedule-group/graveyard-dev-*",
+        "arn:aws:scheduler:eu-west-2:123456789012:schedule/graveyard-prod-*",
+        "arn:aws:scheduler:eu-west-2:123456789012:schedule-group/graveyard-prod-*",
+      ]
+    )
+    error_message = "The plan role reads the schedule groups of both envs, and nothing else of the scheduler."
+  }
+}
