@@ -112,11 +112,25 @@ run "the_dashboard_is_valid_json_under_the_size_limit_with_allowed_namespaces_on
       for w in jsondecode(aws_cloudwatch_dashboard.overview.dashboard_body).widgets :
       w.type != "metric" ? true : alltrue([
         for m in try(w.properties.metrics, []) :
-        # "." repeats the namespace of the row above (the CloudWatch metric-row continuation); it is not a namespace.
-        m[0] == "." ? true : contains(["AWS/States", "AWS/ApiGateway", "AWS/Lambda", "AWS/DynamoDB", "AWS/Bedrock", "AWS/CloudFront", "AWS/WAFV2", "Graveyard/dev"], m[0])
+        contains(["AWS/States", "AWS/ApiGateway", "AWS/Lambda", "AWS/DynamoDB", "AWS/Bedrock", "AWS/CloudFront", "AWS/WAFV2", "Graveyard/dev"], m[0])
       ])
     ])
     error_message = "Every metric widget namespace is in the allow-list (AWS namespaces and Graveyard/<env> only)."
+  }
+  assert {
+    # Every metrics row is fully expanded: no "." or "..." continuation shorthand (the first apply failed on them,
+    # CloudWatch InvalidParameterInput "Should NOT have more than 2 items"), and the items after namespace and
+    # metric name are name/value pairs, all strings, with an optional trailing options object.
+    condition = alltrue(flatten([
+      for w in jsondecode(aws_cloudwatch_dashboard.overview.dashboard_body).widgets : [
+        for m in try(w.properties.metrics, []) : [
+          m[0] != "." && m[0] != "..." && length(m) >= 2,
+          (can(keys(element(m, length(m) - 1))) ? length(m) - 3 : length(m) - 2) % 2 == 0,
+          alltrue([for item in slice(m, 2, length(m)) : can(keys(item)) ? true : item == tostring(item)]),
+        ]
+      ] if w.type == "metric"
+    ]))
+    error_message = "Every metrics row is fully expanded: a real namespace first (never \".\" or \"...\"), then even-length dimension name/value pairs of strings, with an optional trailing options object."
   }
   assert {
     condition     = !anytrue([for r in jsondecode(aws_cloudwatch_dashboard.overview.dashboard_body).widgets : r.type == "metric" && contains(flatten([for m in try(r.properties.metrics, []) : m]), "*")])
