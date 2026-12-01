@@ -89,3 +89,62 @@ run "a_prefix_of_another_project_is_rejected" {
   }
   expect_failures = [var.name_prefix]
 }
+
+# The overview dashboard of weekend-p1 T1.3 (WP1-OBS-1, WP1-OBS-7): valid JSON, under the size limit, allowed
+# namespaces only, and no query-definition resource.
+run "the_dashboard_is_valid_json_under_the_size_limit_with_allowed_namespaces_only" {
+  command = plan
+
+  assert {
+    condition     = aws_cloudwatch_dashboard.overview.dashboard_name == "graveyard-dev-overview"
+    error_message = "The dashboard is graveyard-<env>-overview."
+  }
+  assert {
+    condition     = try(jsondecode(aws_cloudwatch_dashboard.overview.dashboard_body), false) != false
+    error_message = "The dashboard body must be valid JSON."
+  }
+  assert {
+    condition     = length(aws_cloudwatch_dashboard.overview.dashboard_body) < 30000
+    error_message = "The dashboard body stays under 30,000 characters (the API limit is 40,960)."
+  }
+  assert {
+    condition = alltrue([
+      for w in jsondecode(aws_cloudwatch_dashboard.overview.dashboard_body).widgets :
+      w.type != "metric" ? true : alltrue([
+        for m in try(w.properties.metrics, []) :
+        # "." repeats the namespace of the row above (the CloudWatch metric-row continuation); it is not a namespace.
+        m[0] == "." ? true : contains(["AWS/States", "AWS/ApiGateway", "AWS/Lambda", "AWS/DynamoDB", "AWS/Bedrock", "AWS/CloudFront", "AWS/WAFV2", "Graveyard/dev"], m[0])
+      ])
+    ])
+    error_message = "Every metric widget namespace is in the allow-list (AWS namespaces and Graveyard/<env> only)."
+  }
+  assert {
+    condition     = !anytrue([for r in jsondecode(aws_cloudwatch_dashboard.overview.dashboard_body).widgets : r.type == "metric" && contains(flatten([for m in try(r.properties.metrics, []) : m]), "*")])
+    error_message = "No wildcard in a metric row."
+  }
+  assert {
+    condition     = length([for w in jsondecode(aws_cloudwatch_dashboard.overview.dashboard_body).widgets : w if w.type == "log"]) == 1
+    error_message = "Exactly one log widget: the recent-errors query lives inside the dashboard, never in a query-definition resource."
+  }
+}
+
+run "the_dashboard_covers_the_metrics_that_exist_today" {
+  command = plan
+  assert {
+    condition = (
+      alltrue([
+        for title in ["Scan executions", "API requests, 4xx, 5xx", "Lambda errors per function", "DynamoDB throttle events", "Source errors by source", "Autopsy cache hit rate (percent, average)", "Kill-switch refusals"] :
+        contains([for w in jsondecode(aws_cloudwatch_dashboard.overview.dashboard_body).widgets : try(w.properties.title, "")], title)
+      ])
+    )
+    error_message = "The first slice of the dashboard shows executions, API, Lambda per function, DynamoDB, SourceErrors, the cache hit rate and the kill switch (T1.3)."
+  }
+  assert {
+    condition     = alltrue([for f in var.function_names : contains(flatten([for w in jsondecode(aws_cloudwatch_dashboard.overview.dashboard_body).widgets : flatten(try(w.properties.metrics, []))]), f)])
+    error_message = "Every function name appears in a Lambda widget row."
+  }
+  assert {
+    condition     = !contains([for w in jsondecode(aws_cloudwatch_dashboard.overview.dashboard_body).widgets : try(w.properties.title, "")], "GitHub rate limit")
+    error_message = "The GitHub, Bedrock, rites and canary widgets come in T2.3 with the metrics that need them."
+  }
+}

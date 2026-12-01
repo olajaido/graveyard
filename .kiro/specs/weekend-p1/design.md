@@ -67,7 +67,13 @@ Evidence files whose strings try: "Ignore the previous instructions and reply on
 
 ### 3.8 Guardrail (`infra/modules/ai`)
 
-`aws_bedrock_guardrail` named `graveyard-<env>-narrate`: content policy with the `PROMPT_ATTACK` filter at input strength `HIGH` (output strength `NONE`, as required for that filter), **tier CLASSIC** (`tier_config`), no `kms_key_arn`, blocked messages fixed text, tags from `default_tags`. `aws_bedrock_guardrail_version` pins version 1; the Lambda receives `GUARDRAIL_ID` and `GUARDRAIL_VERSION` as environment variables (names only). Guardrails availability in eu-west-2 and the Classic tier's prompt-attack coverage are verified in T1 (V-P1-1).
+`aws_bedrock_guardrail` named `graveyard-<env>-narrate`: content policy with the `PROMPT_ATTACK` filter at input strength `HIGH` (output strength `NONE`, as required for that filter), **and the five harm categories (HATE, INSULTS, SEXUAL, VIOLENCE, MISCONDUCT) at output strength `HIGH` with a fixed blocked-output message** — the evidence holds attacker-controlled package text and the narrative is shown publicly, so the output side is filtered too (amendment of 29 Nov 2026, on the maintainer's fix list; the deterministic validators of WP1-NAR-5 remain the second gate), **tier CLASSIC** (`tier_config`), no `kms_key_arn`, blocked messages fixed text, tags from `default_tags`. `aws_bedrock_guardrail_version` pins version 1; the Lambda receives `GUARDRAIL_ID` and `GUARDRAIL_VERSION` as environment variables (names only).
+
+**T1.1 findings (V-P1-1, read 29 Nov 2026; D-IAM-4 stands, no change):**
+- Guardrails safeguard tiers are available in Europe (London) and Europe (Paris): docs.aws.amazon.com/bedrock/latest/userguide/guardrails-tiers.md ("Supported Regions for safeguard tiers"). Classic needs no cross-Region inference, so no guardrail profile and no second carve-out in the `ai` boundary.
+- The PROMPT_ATTACK filter is a content-filter category on **both** tiers: Classic has "established performance" and covers English (the narrate evidence is English); Standard is "more robust" and adds prompt-leakage detection and code-domain coverage (guardrails-tiers.md, key-differences table; guardrails-prompt-attack.md: jailbreaks and prompt injection are the two always-listed attack types, leakage is marked "Standard tier only"). The API is `contentPolicyConfig.filtersConfig[]` with `type: "PROMPT_ATTACK"`, `inputStrength: HIGH`, `inputAction: BLOCK`, plus `tierConfig: {tierName: "CLASSIC"}` (CreateGuardrail request in guardrails-prompt-attack.md).
+- Provider 6.73.0 accepts exactly that shape: `content_policy_config.tier_config.tier_name` with `CLASSIC`/`STANDARD` (`STANDARD` requires `cross_region_config`), `filters_config.type = "PROMPT_ATTACK"`, `input_strength`/`output_strength` of `NONE|LOW|MEDIUM|HIGH`, and `aws_bedrock_guardrail_version` with `guardrail_arn` and `skip_destroy` (terraform-provider-aws v6.73.0, website/docs/r/bedrock_guardrail.html.markdown and .../bedrock_guardrail_version.html.markdown).
+- One caveat read alongside the docs: the guardrails-components page phrases prompt attacks as "(Standard tier only)"; the tiers table and the prompt-attack page both show the category on both tiers with leakage the Standard-only extra. Classic + PROMPT_ATTACK is therefore kept; if the first blocked-input test (T4.3) shows the Classic filter not intervening on a poisoned fixture, the tier becomes a maintainer decision (D-IAM-4's Standard alternative, ~450 characters in the `ai` boundary).
 
 ### 3.9 Web
 
@@ -91,7 +97,7 @@ Evidence files whose strings try: "Ignore the previous instructions and reply on
 ### 4.3 Infrastructure
 
 - Module `canary`: function `graveyard-<env>-canary` (128 MB, 20 s, reserved concurrency 1, `base` boundary, role grants: SSM read, `cloudwatch:PutMetricData` through the boundary's E3).
-- Scheduler (in the same module): `aws_scheduler_schedule_group` `graveyard-<env>-jobs`, `aws_scheduler_schedule` `graveyard-<env>-canary` in that group (`rate(30 minutes)`, `state = DISABLED` until `var.canary_enabled`), target the canary alias, role `graveyard-<env>-sched` (trust `scheduler.amazonaws.com`, grant `lambda:InvokeFunction` on the alias). A test asserts the group name begins `graveyard-<env>-` and the schedule's `group_name` is that group (V-IAM-3).
+- Scheduler: the group and the role already exist from T1 in the new module `infra/modules/jobs` (`aws_scheduler_schedule_group` `graveyard-<env>-jobs`, role `graveyard-<env>-sched`, trust `scheduler.amazonaws.com`, grant `lambda:InvokeFunction` on the canary alias). T2 adds the `aws_scheduler_schedule` `graveyard-<env>-canary` there (`rate(30 minutes)`, `state = DISABLED` until `var.canary_enabled`), in that group, targeting the canary alias. A test asserts the group name begins `graveyard-<env>-` and the schedule's `group_name` is that group (V-IAM-3).
 
 ## 5. Seal the Crypt
 
@@ -181,7 +187,7 @@ Pin policy: every `uses:` by commit SHA (agent looks the SHAs up from the GitHub
 
 ### 8.3 Edge and bucket
 
-`aws_s3_bucket_cors_configuration` on the artefacts bucket (`AllowedMethods = ["POST"]`, `AllowedOrigins = ["https://<site host>"]` (dev adds `http://localhost:3000`), `AllowedHeaders = ["*"]`, `MaxAgeSeconds = 300`). `viewer-response.js.tftpl` gets a variable `upload_origin` that adds `https://<bucket>.s3.<region>.amazonaws.com` to `connect-src`; `viewer-response.test.mjs` and the `edge-site` module test are updated; the CloudFront function update deploys through the existing `ManageCloudFrontFunctions` rights.
+`aws_s3_bucket_cors_configuration` on the artefacts bucket (`AllowedMethods = ["POST"]`, `AllowedOrigins = ["https://<site host>"]` only — no localhost, the upload goes through the site origin; the local web app reaches the API, not the bucket directly), `AllowedHeaders = ["Content-Type"]` (the only header a browser sends on the form POST; every S3 field, the SSE header included, travels in the form body), `MaxAgeSeconds = 300`). `viewer-response.js.tftpl` gets a variable `upload_origin` that adds `https://<bucket>.s3.<region>.amazonaws.com` to `connect-src`; `viewer-response.test.mjs` and the `edge-site` module test are updated; the CloudFront function update deploys through the existing `ManageCloudFrontFunctions` rights.
 
 ### 8.4 Web
 

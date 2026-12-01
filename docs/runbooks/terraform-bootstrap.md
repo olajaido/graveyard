@@ -266,3 +266,36 @@ This is the one bootstrap apply for the three weekend specs (`.kiro/specs/weeken
 **If dev fails with `AccessDenied`:** do not retry blindly. Send the agent the CloudTrail event name and resource (no account ID). The likely cause is a boundary or condition that the roles' own policies need; the fix is a text change and a second small bootstrap.
 
 **Rollback:** check out the commit before this change and run steps 1 to 5 (the plan shows the two new policies destroyed and the others restored), but first revert the env-root change so the state machine role points at `graveyard-<env>-boundary` again (merge the revert, or temporarily apply it from CI); otherwise the role would reference a deleted boundary.
+
+## 19. First contact: the four never-applied resource types (weekend-p1 task T1)
+
+This apply is **not a bootstrap change**. The four Terraform resource types that `weekend-p1` T1 lands (Bedrock guardrail + version, EventBridge Scheduler group, CloudWatch dashboard, S3 bucket CORS) are covered by CI-role policy statements that were applied with the first bootstrap and amendment A8 (sections 4 and 18); no policy is added or changed here, so the bootstrap shows **no changes**. This section verifies that, then walks the console-only step and the dev deploy.
+
+**What was verified offline (the agent, 29 Nov 2026)**
+- Coverage, per `infra/iam-audit.json` (rows 8, 9, 10, 12 of iam-plan section 4.1):
+  - `aws_cloudwatch_dashboard`: apply-ops `CloudWatch` (`cloudwatch:PutDashboard`, `DeleteDashboards`, `GetDashboard` on `dashboard/graveyard-<env>-*`), plan `ReadStar`/`CloudWatch` (ListDashboards, GetDashboard).
+  - `aws_bedrock_guardrail`/`_version`: apply-ops `CreateGuardrails` (on `*` only with RequestTag Project=graveyard and Env), `TagNewGuardrails`, `ManageGuardrails` (`guardrail/*` with ResourceTag Project+Env); plan-read-ops `Guardrails` + `ListGuardrails`.
+  - `aws_scheduler_schedule_group` (and the schedule of T2): apply-compute `Scheduler` on `schedule/graveyard-<env>-*` and `schedule-group/graveyard-<env>-*`; apply-iam `PassWorkloadRoles` names `scheduler.amazonaws.com`; plan-read-compute `Scheduler`.
+  - `aws_s3_bucket_cors_configuration`: apply-data `S3Buckets` (`s3:PutBucketCORS`, `s3:GetBucketCORS` on `graveyard-<env>-*`).
+  A `terraform test` run pins every one of these statements exactly (`github-oidc/tests/services.tftest.hcl`, run `the_four_never_applied_resource_types_are_covered_by_existing_least_privilege_sids`).
+- Policy sizes (characters, limit 6,144), unchanged by T1: `graveyard-dev-apply-ops` 3,189 / `graveyard-prod-apply-ops` 3,200; `graveyard-dev-apply-compute` 3,355 / `graveyard-prod-apply-compute` 3,363; `graveyard-dev-apply-data` 4,150 / `graveyard-prod-apply-data` 4,160; `graveyard-dev-apply-iam` 1,905 / `graveyard-prod-apply-iam` 1,920; `graveyard-plan-read-ops` 2,197; `graveyard-plan-read-compute` 2,339.
+
+**Steps (workstation, in `infra/bootstrap`)**
+
+1. `terraform init -backend-config=backend.hcl`, then `terraform plan -out=bootstrap.tfplan`.
+2. **Expected: 0 to add, 0 to change, 0 to destroy** (T1 adds no bootstrap resource and changes no CI policy). If the plan instead shows the eleven lines of section 18, the A8 bootstrap has not been applied yet: apply it per section 18 **before** the dev deploy, then re-plan here (it must be 0/0/0). Any other line: stop and send it to the agent.
+3. **Policy check (V9):** no policy changed, so re-running the check of section 15 step 4 over the seven covering policies (`^graveyard-(dev|prod)-apply-(ops|compute|data|iam)$|^graveyard-plan-read-(ops|compute)$`) must give **0 `ERROR` and 0 `SECURITY_WARNING`**, as at the A8 apply. If anything other than the known `WARNING`/`SUGGESTION` findings appears, stop and send the finding. `rm` the plan file.
+4. **MANUAL, console only — Bedrock model access (needed before T4, harmless now).** In the AWS console, eu-west-2, Amazon Bedrock:
+   1. Bedrock → **Model access** (left menu, under the bedrock settings). If the two Anthropic models are already available to the account, note it and stop here.
+   2. **Modify model access**, select **Anthropic Claude Haiku 5.5** and **Anthropic Claude Sonnet 5.5** (the models the `eu.anthropic.claude-haiku-5-5` and `eu.anthropic.claude-sonnet-5-5` cross-region inference profiles route to), service tier **Standard** for both.
+   3. Submit. Access is granted account-wide (no IAM change); the eu. inference profiles become usable once the underlying models are available. The guardrail needs no model access.
+   4. Tell the agent the outcome; if the console lists different model names than the two above (AWS renames profiles), send the exact names and no account ID.
+5. **The dev deploy (CI).** Merge the T1 branch; the dev apply creates:
+   - `graveyard-dev-narrate` guardrail + its version 1 (Bedrock);
+   - `graveyard-dev-jobs` schedule group and `graveyard-dev-sched` role (no schedule yet, no invoke grant);
+   - `graveyard-dev-overview` dashboard;
+   - the CORS rule on the artefacts bucket;
+   - the five SSM parameters (`bedrock/narrate-model`, `bedrock/rites-model`, `bedrock/scan-token-cap`, `bedrock/daily-token-cap`, `limits/max-sbom-bytes`).
+   Expected dev plan: **11 to add, 0 to change, 0 to destroy** — the guardrail and its version, the schedule group, the scheduler role, the dashboard, the CORS configuration, and the five SSM parameters. Anything else: stop and send the line.
+6. **T1.6 report.** For each of the four resource types: did it apply? If any `AccessDenied`, send the CloudTrail event name and resource (no account ID). The agent then widens the named action list in `policies_actions.tf` and a second, small bootstrap follows. **Prod applies only after dev is clean** (its plan adds the same eleven resources under the prod prefix; the features stay off — no schedule, no narrate function, the `upload` flag still `off`).
+7. After prod: check the guardrail exists in both envs (`ListGuardrails` shows `graveyard-dev-narrate`, `graveyard-prod-narrate`), and confirm a second plan of the bootstrap still shows 0/0/0.

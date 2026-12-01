@@ -42,14 +42,16 @@ variable "limits" {
     max_manifest_bytes = number
     max_file_bytes     = number
     max_purls          = number
+    max_sbom_bytes     = number
   })
   default = {
     max_services       = 50
     max_manifest_bytes = 10485760
     max_file_bytes     = 5242880
     max_purls          = 2000
+    max_sbom_bytes     = 5242880
   }
-  description = "Scan limits written to SSM (SB-CFG-1). Defaults are PRD section 10.6 and requirements SB-FET-4."
+  description = "Scan limits written to SSM (SB-CFG-1). Defaults are PRD section 10.6 and requirements SB-FET-4; max-sbom-bytes is the SBOM upload size limit (weekend-p1 WP1-UPL-1, 5 MB)."
 }
 variable "contact" {
   type        = string
@@ -76,6 +78,50 @@ variable "flag_initial" {
   validation {
     condition     = alltrue([for k, v in var.flag_initial : contains(["rites", "seal", "narrate", "report", "upload", "vigil", "seance", "necromancy", "vigil-schedule"], k) && contains(["on", "off"], v)])
     error_message = "Use a known flag name with the value on or off."
+  }
+}
+variable "bedrock_narrate_profile_id" {
+  type        = string
+  default     = "eu.anthropic.claude-haiku-5-5"
+  description = "The EU inference profile ID written to /graveyard/<env>/bedrock/narrate-model (weekend-p1 design 2). Its default equals the one in infra/bootstrap/variables.tf, so the profile in IAM and the one the code calls cannot differ (T3.5)."
+  validation {
+    condition     = can(regex("^eu\\.[A-Za-z0-9._:-]+$", var.bedrock_narrate_profile_id))
+    error_message = "The profile ID must start with eu. (never global.) and contain no wildcard."
+  }
+}
+variable "bedrock_rites_profile_id" {
+  type        = string
+  default     = "eu.anthropic.claude-sonnet-5-5"
+  description = "The EU inference profile ID written to /graveyard/<env>/bedrock/rites-model, reserved for the later LLM task of the rites path. Default as in infra/bootstrap/variables.tf."
+  validation {
+    condition     = can(regex("^eu\\.[A-Za-z0-9._:-]+$", var.bedrock_rites_profile_id))
+    error_message = "The profile ID must start with eu. (never global.) and contain no wildcard."
+  }
+}
+variable "bedrock_scan_token_cap" {
+  type        = number
+  default     = 30000
+  description = "Per-scan Bedrock token cap, written to SSM at creation. An assumption to be measured in T4.3 (V-P1-7) and then changed by hand; Terraform never writes it again (WP1-NAR-7)."
+  validation {
+    condition     = var.bedrock_scan_token_cap >= 1000 && var.bedrock_scan_token_cap <= 1000000
+    error_message = "Use 1,000 to 1,000,000 tokens."
+  }
+}
+variable "bedrock_daily_token_cap" {
+  type        = number
+  default     = 300000
+  description = "Per-day Bedrock token cap. Assumption as above; the BedrockTokens alarm sits at 70 percent of it (WP1-NAR-7, WP1-OBS-5)."
+  validation {
+    condition     = var.bedrock_daily_token_cap >= 1000 && var.bedrock_daily_token_cap <= 10000000
+    error_message = "Use 1,000 to 10,000,000 tokens."
+  }
+}
+variable "upload_allowed_origins" {
+  type        = list(string)
+  description = "Browser origins allowed to POST an SBOM to the artefacts bucket (weekend-p1 T1.5): the site origin of this env, nothing else. The root passes the edge module's site URL; no literal host here."
+  validation {
+    condition     = length(var.upload_allowed_origins) >= 1 && alltrue([for o in var.upload_allowed_origins : can(regex("^https://[a-z0-9.-]+$", o))])
+    error_message = "Give https site origins only."
   }
 }
 variable "rites_allowed_repos" {

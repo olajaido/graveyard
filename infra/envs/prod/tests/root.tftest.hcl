@@ -111,6 +111,21 @@ override_resource {
   override_during = plan
   values          = { arn = "arn:aws:wafv2:us-east-1:123456789012:global/webacl/graveyard-prod-edge/11111111-1111-1111-1111-111111111111" }
 }
+
+override_resource {
+  target          = module.ai.aws_bedrock_guardrail.narrate
+  override_during = plan
+  values = {
+    guardrail_arn = "arn:aws:bedrock:eu-west-2:123456789012:guardrail/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    guardrail_id  = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    version       = "DRAFT"
+  }
+}
+override_resource {
+  target          = module.jobs.aws_scheduler_schedule_group.jobs
+  override_during = plan
+  values          = { arn = "arn:aws:scheduler:eu-west-2:123456789012:schedule-group/graveyard-prod-jobs" }
+}
 variables {
   allowed_account_ids = ["123456789012"]
   route53_zone_id     = "Z0123456789ABCDEFGHIJ"
@@ -224,5 +239,61 @@ run "the_rites_role_carries_the_base_boundary_and_the_rites_flag_starts_off_here
   assert {
     condition     = module.rites.alias_arn == "arn:aws:lambda:eu-west-2:123456789012:function:graveyard-prod-rites:live"
     error_message = "The api invokes the live alias of the rites function."
+  }
+}
+
+run "the_four_new_resource_types_of_t1_exist_with_the_env_prefix" {
+  command = plan
+  assert {
+    condition     = module.ai.guardrail_name == "graveyard-prod-narrate" && module.jobs.schedule_group_name == "graveyard-prod-jobs"
+    error_message = "The guardrail and the schedule group are named graveyard-<env>-narrate and graveyard-<env>-jobs (V-IAM-3, V-P1-1)."
+  }
+  assert {
+    condition     = module.ai.guardrail_id == "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" && module.jobs.schedule_group_arn == "arn:aws:scheduler:eu-west-2:123456789012:schedule-group/graveyard-prod-jobs"
+    error_message = "The guardrail ID and the group ARN come through for the later grants (T4.1, T2.4)."
+  }
+  assert {
+    condition     = module.jobs.role_name == "graveyard-prod-sched" && module.jobs.role_arn == "arn:aws:iam::123456789012:role/graveyard-prod/graveyard-prod-sched"
+    error_message = "The scheduler role matches the workload pattern graveyard-<env>/graveyard-<env>-sched."
+  }
+  assert {
+    condition     = module.observability.dashboard_name == "graveyard-prod-overview"
+    error_message = "The dashboard is graveyard-<env>-overview (WP1-OBS-1)."
+  }
+  assert {
+    condition     = module.jobs.invoke_grant_count == 0
+    error_message = "T1 creates no schedule, so the scheduler role carries no invoke grant yet."
+  }
+}
+
+run "the_bucket_cors_allows_a_post_from_the_site_origin_only" {
+  command = plan
+  assert {
+    condition     = module.data.upload_cors_rule.allowed_methods == toset(["POST"])
+    error_message = "The artefacts bucket allows exactly the POST method for the SBOM upload (T1.5, WP1-UPL-1)."
+  }
+  assert {
+    condition     = module.data.upload_cors_rule.allowed_origins == toset(["https://lastrites.dev"])
+    error_message = "The upload origin is the edge site URL of this env, nothing else."
+  }
+  assert {
+    condition     = module.data.upload_cors_rule.max_age_seconds == 300 && module.data.upload_cors_rule.allowed_headers == toset(["Content-Type"])
+    error_message = "A five-minute preflight cache, and the Content-Type header only (the S3 fields travel in the form body)."
+  }
+}
+
+run "the_bedrock_parameters_carry_the_profile_ids_and_the_caps" {
+  command = plan
+  assert {
+    condition     = module.data.p1_parameters.narrate_model == "eu.anthropic.claude-haiku-5-5" && module.data.p1_parameters.rites_model == "eu.anthropic.claude-sonnet-5-5"
+    error_message = "The model parameters hold the EU profile IDs, with the same defaults as the bootstrap (WP1-NAR-2, T3.5)."
+  }
+  assert {
+    condition     = module.data.p1_parameters.scan_token_cap == "30000" && module.data.p1_parameters.daily_token_cap == "300000"
+    error_message = "The token caps start at the assumed defaults (design 3.5)."
+  }
+  assert {
+    condition     = module.data.p1_parameters.max_sbom_bytes == "5242880"
+    error_message = "The SBOM upload size limit is written to SSM (WP1-UPL-1)."
   }
 }

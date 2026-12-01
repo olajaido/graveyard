@@ -10,7 +10,7 @@ import actions_text as a
 import guards
 
 STATIC = ["guards", "tf-fmt", "tf-validate", "tf-test", "tflint", "checkov", "actionlint", "edge-function"]
-CI_JOBS = ["kiro-not-ignored", "changes", *STATIC, "web", "plan-dev", "plan-prod", "deploy"]
+CI_JOBS = ["kiro-not-ignored", "changes", *STATIC, "web", "plan-dev", "plan-prod", "deploy", "ci-ok"]
 OIDC_JOBS = {"plan-dev", "plan-prod", "deploy"}
 PLAN_INPUTS = ["dev_has_changes", "dev_version_id", "dev_sha256", "prod_has_changes", "prod_version_id", "prod_sha256"]
 DEPLOY_INPUTS = [*PLAN_INPUTS, "web_changed"]
@@ -176,6 +176,25 @@ def ci_problems(text: str) -> List[str]:
             p.append(f"deploy: {key} must come from plan-{env}")
     if d["with"].get("web_changed") != "${{ needs.changes.outputs.web }}":
         p.append("deploy: web_changed must come from the changes job")
+    # ci-ok (the branch-protection gate): it needs every job except the deploy jobs and itself, runs always(), and
+    # fails on a failure or a cancelled needed job. A skipped needed job counts as pass.
+    ok = jobs["ci-ok"]
+    expected_needs = [name for name in jobs if not name.startswith("deploy") and name != "ci-ok"]
+    if sorted(ok["needs"]) != sorted(expected_needs):
+        p.append(f"ci-ok: must need every non-deploy job ({expected_needs}), found {ok['needs']}")
+    if ok["keys"].get("if") != "always()":
+        p.append("ci-ok: must run with if: always(), or a failed need would skip the verdict")
+    fail_step = next((s for s in ok["steps"] if "exit 1" in s.get("run", "")), None)
+    if fail_step is None:
+        p.append("ci-ok: must have a step that exits 1")
+    else:
+        cond = fail_step.get("if", "")
+        for needle in ("contains(needs.*.result, 'failure')", "contains(needs.*.result, 'cancelled')"):
+            if needle not in cond:
+                p.append(f"ci-ok: the fail step's if must include {needle}")
+    for name, job in jobs.items():
+        if "ci-ok" in job["needs"]:
+            p.append(f"{name}: no job may need ci-ok (the verdict is a leaf)")
     return p
 def deploy_problems(text: str) -> List[str]:
     p = common_problems(text, ".github/workflows/deploy.yml")
