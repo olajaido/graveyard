@@ -33,9 +33,13 @@ locals {
       stat   = "Sum"
       view   = "timeSeries"
       metrics = [
+        # Every row is fully expanded: [namespace, metric, dimension-name, dimension-value, ...]. No "." or "..."
+        # shorthand: CloudWatch's PutDashboard rejects the continuation forms this widget used on the first apply
+        # (InvalidParameterInput, "Should NOT have more than 2 items"), so the dimension pair is written out in
+        # each row instead.
         ["AWS/States", "ExecutionsStarted", "StateMachineArn", local.machine_arn],
-        [".", "ExecutionsSucceeded", "."],
-        [".", "ExecutionsFailed", "."],
+        ["AWS/States", "ExecutionsSucceeded", "StateMachineArn", local.machine_arn],
+        ["AWS/States", "ExecutionsFailed", "StateMachineArn", local.machine_arn],
       ]
     }
   }
@@ -70,8 +74,8 @@ locals {
       view   = "timeSeries"
       metrics = [
         ["AWS/ApiGateway", "Count", "ApiId", var.api_id],
-        [".", "4xx", "."],
-        [".", "5xx", "."],
+        ["AWS/ApiGateway", "4xx", "ApiId", var.api_id],
+        ["AWS/ApiGateway", "5xx", "ApiId", var.api_id],
       ]
     }
   }
@@ -152,7 +156,7 @@ locals {
       view   = "timeSeries"
       metrics = [
         ["AWS/DynamoDB", "ReadThrottleEvents", "TableName", var.table_name],
-        [".", "WriteThrottleEvents", "."],
+        ["AWS/DynamoDB", "WriteThrottleEvents", "TableName", var.table_name],
       ]
     }
   }
