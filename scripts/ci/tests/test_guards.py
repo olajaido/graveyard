@@ -270,6 +270,10 @@ class Runner(GuardCase):
         self.write("backend/api/routes.py", 'ROUTES = ("GET /v1/a",)\n')
         self.write("infra/modules/api/variables.tf", 'default = ["GET /v1/b"]\n')
         self.write("infra/modules/edge/main.tf", 'resource "aws_route53_zone" "z" {}\nresource "aws_cloudfront_distribution" "d" {\n  enabled = true\n}\nresource "aws_secretsmanager_secret_version" "v" {}\n')
+        profile = 'variable "bedrock_narrate_profile_id" {\n  default = "eu.anthropic.claude-haiku-5-9"\n}\n'
+        self.write("infra/envs/dev/variables.tf", profile)
+        self.write("infra/envs/prod/variables.tf", profile)
+        self.write("infra/bootstrap/variables.tf", 'variable "bedrock_narrate_profile_id" {\n  default = "eu.anthropic.claude-haiku-5-5"\n}\n')
         names = {f.check for f in self.findings()}
         self.assertEqual(names, set(guards.CHECKS))
 
@@ -450,7 +454,52 @@ class ManualValues(GuardCase):
     def test_a_secret_container_alone_and_a_commented_version_pass(self) -> None:
         self.write("infra/modules/m/main.tf", '# resource "aws_secretsmanager_secret_version" "v" {}\nresource "aws_secretsmanager_secret" "s" {\n  name = "graveyard/dev/github/rites"\n}\n')
         self.assertEqual(self.findings("manual-values"), [])
+
     def test_the_real_repository_passes(self) -> None:
         self.assertEqual(guards.run(REPO_ROOT, ["manual-values"]), [])
+
+
+PROFILE_VAR = """
+variable "bedrock_narrate_profile_id" {{
+  type        = string
+  default     = "{narrate}"
+  description = "The EU inference profile ID the narrate path calls (weekend-p1 WP1-NAR-2)."
+}}
+
+variable "bedrock_rites_profile_id" {{
+  type        = string
+  default     = "{rites}"
+  description = "Reserved for the later LLM task of the rites path."
+}}
+"""
+
+
+class BedrockProfileDefaults(GuardCase):
+    def _roots(self, narrate: str, rites: str) -> None:
+        for env in ("dev", "prod"):
+            self.write(f"infra/envs/{env}/variables.tf", PROFILE_VAR.format(narrate=narrate, rites=rites))
+        self.write(
+            "infra/bootstrap/variables.tf",
+            PROFILE_VAR.format(narrate="eu.anthropic.claude-haiku-5-5", rites="eu.anthropic.claude-sonnet-5-5"),
+        )
+
+    def test_matching_defaults_pass(self) -> None:
+        self._roots("eu.anthropic.claude-haiku-5-5", "eu.anthropic.claude-sonnet-5-5")
+        self.assertEqual(self.findings("bedrock-profile-defaults"), [])
+
+    def test_a_drifted_env_default_fails(self) -> None:
+        self._roots("eu.anthropic.claude-haiku-5-9", "eu.anthropic.claude-sonnet-5-5")
+        reasons = self.reasons("bedrock-profile-defaults")
+        self.assertEqual(len(reasons), 2)  # dev and prod each name the drift
+        self.assertIn("differs from the bootstrap default", reasons[0])
+
+    def test_a_drifted_rites_default_fails(self) -> None:
+        self._roots("eu.anthropic.claude-haiku-5-5", "eu.anthropic.claude-sonnet-5-9")
+        self.assertEqual(len(self.reasons("bedrock-profile-defaults")), 2)
+
+    def test_the_real_repository_passes(self) -> None:
+        self.assertEqual(guards.run(REPO_ROOT, ["bedrock-profile-defaults"]), [])
+
+
 if __name__ == "__main__":
     unittest.main()

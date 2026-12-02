@@ -48,6 +48,12 @@ describe('lanternsFor', () => {
       ['done', 'done', 'done', 'done', 'working', 'waiting'],
     ],
     ['RUNNING', 'CLASSIFY', 'Pronouncing', ['done', 'done', 'done', 'done', 'done', 'working']],
+    [
+      'RUNNING',
+      'NARRATE',
+      'Writing the epitaphs',
+      ['done', 'done', 'done', 'done', 'done', 'working'],
+    ],
     ['COMPLETE', 'DONE', 'Exhumation complete', ['done', 'done', 'done', 'done', 'done', 'done']],
   ])('%s %s', (status, stage, text, statuses) => {
     const view = lanternsFor(scan(status, stage));

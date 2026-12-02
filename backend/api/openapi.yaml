@@ -247,7 +247,7 @@ components:
       description: >-
         Where a running scan is. `QUEUED` until the workflow starts, then one value per step, then `DONE`. A failed
         scan keeps the stage it stopped in.
-      enum: [QUEUED, VALIDATE, FETCH, SBOM, GRAPH, AUTOPSY, CLASSIFY, DONE]
+      enum: [QUEUED, VALIDATE, FETCH, SBOM, GRAPH, AUTOPSY, CLASSIFY, NARRATE, DONE]
     Source:
       type: object
       additionalProperties: false
@@ -514,7 +514,20 @@ components:
             - evidenceLinks
             - asOf
             - modelVersion
+            - narrative
+            - narrativeSource
+            - narrativeVersion
           properties:
+            narrative:
+              description: >-
+                The cause-of-death note (WP1-NAR-1). `model` means the Bedrock narrative passed every
+                validator; `template` means the deterministic fallback. Plain text: the web renders it as
+                text, never as HTML (WP1-NAR-11).
+              type: [string, "null"]
+            narrativeSource: {enum: [model, template, null]}
+            narrativeVersion:
+              description: The prompt and template version this narrative was written with (n1).
+              type: [string, "null"]
             servicesAffected: {type: integer}
             examplePaths:
               type: array

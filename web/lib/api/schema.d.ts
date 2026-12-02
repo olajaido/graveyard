@@ -177,7 +177,7 @@ export interface components {
          * @description Where a running scan is. `QUEUED` until the workflow starts, then one value per step, then `DONE`. A failed scan keeps the stage it stopped in.
          * @enum {unknown}
          */
-        Stage: "QUEUED" | "VALIDATE" | "FETCH" | "SBOM" | "GRAPH" | "AUTOPSY" | "CLASSIFY" | "DONE";
+        Stage: "QUEUED" | "VALIDATE" | "FETCH" | "SBOM" | "GRAPH" | "AUTOPSY" | "CLASSIFY" | "NARRATE" | "DONE";
         Source: {
             /** @constant */
             type: "github";
@@ -320,6 +320,12 @@ export interface components {
             signals: string[];
         };
         Certificate: components["schemas"]["GraveSummary"] & {
+            /** @description The cause-of-death note (WP1-NAR-1). `model` means the Bedrock narrative passed every validator; `template` means the deterministic fallback. Plain text: the web renders it as text, never as HTML (WP1-NAR-11). */
+            narrative: string | null;
+            /** @enum {unknown} */
+            narrativeSource: "model" | "template" | null;
+            /** @description The prompt and template version this narrative was written with (n1). */
+            narrativeVersion: string | null;
             servicesAffected: number;
             examplePaths: components["schemas"]["ExamplePath"][];
             exposure: number | null;

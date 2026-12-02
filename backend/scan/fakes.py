@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from scan.store import UPDATABLE_META, Doc, purl_key
@@ -20,10 +20,13 @@ class FakeArtefacts:
 
 
 class FakeTable:
-    def __init__(self) -> None:
+    def __init__(self, now: Callable[[], int] | None = None) -> None:
         self.scans: dict[str, Doc] = {}
         self.nodes: dict[str, dict[str, Doc]] = {}
         self.autopsies: dict[str, Doc] = {}
+        self.narrations: dict[tuple[str, str], Doc] = {}
+        self.tokens: dict[str, int] = {}
+        self._now = now or (lambda: 1_763_000_000)
 
     def create_scan(self, scan_id: str, meta: Mapping[str, Any]) -> None:
         if scan_id in self.scans:
@@ -54,6 +57,37 @@ class FakeTable:
 
     def put_autopsy(self, purl: str, doc: Mapping[str, Any]) -> None:
         self.autopsies[purl_key(purl)] = dict(doc)
+
+    # The narrate store (weekend-p1 3.6), in memory. The narration items carry the
+    # same ``ttl`` field the real table writes, so an expiry can be simulated.
+    def set_narrative(self, scan_id: str, purl: str, text: str, source: str, version: str) -> None:
+        node = self.get_node(scan_id, purl)
+        if node is None:
+            return
+        node["narrative"] = text
+        node["narrativeSource"] = source
+        node["narrativeVersion"] = version
+
+    def get_narration(self, purl: str, key: str) -> Doc | None:
+        item = self.narrations.get((purl_key(purl), key))
+        if item is None or item.get("ttl", 0) <= self._now():
+            return None
+        return dict(item)
+
+    def put_narration(self, purl: str, key: str, doc: Mapping[str, Any], ttl_seconds: int) -> None:
+        merged = dict(doc)
+        merged["ttl"] = self._now() + ttl_seconds
+        self.narrations[(purl_key(purl), key)] = merged
+
+    def try_spend_tokens(self, day: str, amount: int, cap: int) -> bool:
+        current = self.tokens.get(day, 0)
+        if current + amount > cap:
+            return False
+        self.tokens[day] = current + amount
+        return True
+
+    def adjust_tokens(self, day: str, delta: int) -> None:
+        self.tokens[day] = max(0, self.tokens.get(day, 0) + delta)
 
 
 class FakeRiteTable:

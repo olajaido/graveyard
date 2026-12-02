@@ -157,8 +157,8 @@ run "every_role_carries_the_env_boundary_and_the_workload_path" {
 run "the_total_reserved_concurrency_is_about_fifty" {
   command = plan
   assert {
-    condition     = sum([for k, f in module.workflow.function_settings : f.reserved_concurrency]) + 8 == 50
-    error_message = "42 for the task functions plus 8 for the api: about 50 per env (the review of 19 Nov 2026)."
+    condition     = sum([for k, f in module.workflow.function_settings : f.reserved_concurrency]) + 8 + 3 == 53
+    error_message = "42 for the task functions, 8 for the api and 3 for narrate: about 53 per env (T4.1 adds narrate; the account limit of 400 is shared)."
   }
 }
 run "the_api_stage_has_no_access_logs_in_this_root" {
@@ -238,8 +238,8 @@ run "the_rites_role_carries_the_base_boundary_and_the_rites_flag_starts_on_here"
     error_message = "The rites role carries the base boundary: it calls no model, so it needs nothing of the ai boundary (least privilege, amendment A8, WR-IAM-7)."
   }
   assert {
-    condition     = module.data.flag_values["rites"] == "on" && alltrue([for k, v in module.data.flag_values : v == "off" || k == "rites"])
-    error_message = "Only the rites flag can start on, and only in dev; every other flag starts off."
+    condition     = module.data.flag_values["rites"] == "on" && module.data.flag_values["narrate"] == "on" && alltrue([for k, v in module.data.flag_values : v == "off" || k == "rites" || k == "narrate"])
+    error_message = "In dev, only the rites and narrate flags can start on; every other flag starts off (narrate is on in dev and off in prod, weekend-p1 T4)."
   }
   assert {
     condition     = module.rites.alias_arn == "arn:aws:lambda:eu-west-2:123456789012:function:graveyard-dev-rites:live"
@@ -252,6 +252,14 @@ run "the_four_new_resource_types_of_t1_exist_with_the_env_prefix" {
   assert {
     condition     = module.ai.guardrail_name == "graveyard-dev-narrate" && module.jobs.schedule_group_name == "graveyard-dev-jobs"
     error_message = "The guardrail and the schedule group are named graveyard-<env>-narrate and graveyard-<env>-jobs (V-IAM-3, V-P1-1)."
+  }
+  assert {
+    condition     = module.ai.narrate_role_boundary_arn == "arn:aws:iam::123456789012:policy/graveyard-ci/graveyard-dev-boundary-ai"
+    error_message = "The narrate role carries the ai boundary (amendment A8): the one that calls Bedrock."
+  }
+  assert {
+    condition     = module.data.flag_values["narrate"] == "on"
+    error_message = "The narrate flag starts on in dev (weekend-p1 T4)."
   }
   assert {
     condition     = module.ai.guardrail_id == "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" && module.jobs.schedule_group_arn == "arn:aws:scheduler:eu-west-2:123456789012:schedule-group/graveyard-dev-jobs"

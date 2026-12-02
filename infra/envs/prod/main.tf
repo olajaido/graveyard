@@ -14,6 +14,7 @@ module "data" {
   flag_initial               = local.flag_initial
   bedrock_narrate_profile_id = var.bedrock_narrate_profile_id
   bedrock_rites_profile_id   = var.bedrock_rites_profile_id
+  bedrock_daily_token_cap    = var.bedrock_daily_token_cap
   # The upload origin is the site URL of this env, from the edge module's output, never a literal (T1.5).
   upload_allowed_origins = [module.edge_site.site_url]
 }
@@ -45,6 +46,8 @@ module "workflow" {
   lambda_zip_sha256         = var.lambda_zip_sha256
   syft_layer_zip_path       = var.syft_layer_zip_path
   syft_layer_sha256         = var.syft_layer_sha256
+  # The narrate function lives in the ai module (T4.1); the state machine invokes its live alias.
+  narrate_function_alias_arn = module.ai.narrate_alias_arn
 }
 module "rites" {
   source                    = "../../modules/rites"
@@ -101,22 +104,34 @@ module "jobs" {
 module "ai" {
   source = "../../modules/ai"
 
-  name_prefix = local.name_prefix
-  env         = local.env
+  name_prefix                = local.name_prefix
+  env                        = local.env
+  account_id                 = local.account_id
+  partition                  = local.partition
+  region                     = var.region
+  boundary_arn_ai            = local.boundary_arn_ai
+  table_name                 = module.data.table_name
+  table_arn                  = module.data.table_arn
+  kms_key_arn                = module.data.kms_key_arn
+  ssm_parameter_arn_pattern  = module.data.ssm_parameter_arn_pattern
+  bedrock_narrate_profile_id = var.bedrock_narrate_profile_id
+  lambda_zip_path            = var.lambda_zip_path
+  lambda_zip_sha256          = var.lambda_zip_sha256
 }
 module "observability" {
   source = "../../modules/observability"
 
-  name_prefix        = local.name_prefix
-  env                = local.env
-  account_id         = local.account_id
-  partition          = local.partition
-  region             = var.region
-  function_names     = concat(module.workflow.function_names, [module.api.function_name, module.rites.function_name])
-  api_function_name  = module.api.function_name
-  state_machine_name = module.workflow.state_machine_name
-  api_id             = module.api.api_id
-  table_name         = module.data.table_name
+  name_prefix             = local.name_prefix
+  env                     = local.env
+  account_id              = local.account_id
+  partition               = local.partition
+  region                  = var.region
+  function_names          = concat(module.workflow.function_names, [module.api.function_name, module.rites.function_name, module.ai.narrate_function_name])
+  api_function_name       = module.api.function_name
+  state_machine_name      = module.workflow.state_machine_name
+  api_id                  = module.api.api_id
+  table_name              = module.data.table_name
+  bedrock_daily_token_cap = var.bedrock_daily_token_cap
 }
 # ACM for CloudFront must be in us-east-1, and Route 53 is global, so the one provider of this module is the us-east-1 one.
 module "edge_cert" {

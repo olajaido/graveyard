@@ -118,7 +118,23 @@ export function CertificateView({
           </span>
         </Field>
         <Field label="Cause of death" wide>
-          <span className="font-display text-2xl leading-[1.35]">{causeOfDeath(c)}</span>
+          {c.narrative ? (
+            <>
+              <span
+                aria-label={c.narrativeSource === 'model' ? 'AI-written cause of death' : undefined}
+                className="font-display text-2xl leading-[1.35]"
+              >
+                {c.narrative}
+              </span>
+              {c.narrativeSource === 'model' && (
+                <span className="mt-1 inline-flex items-center gap-1.5 text-xs uppercase tracking-[0.14em] text-ink-muted">
+                  <span aria-hidden>✍</span> Written by an AI from the evidence below
+                </span>
+              )}
+            </>
+          ) : (
+            <span className="font-display text-2xl leading-[1.35]">{causeOfDeath(c)}</span>
+          )}
         </Field>
         <Field label="Ecosystem">{p.ecosystemLabel}</Field>
         <Field label="Place of rest">

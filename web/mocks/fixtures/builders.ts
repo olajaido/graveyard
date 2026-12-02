@@ -105,6 +105,9 @@ export function minimalCertificate(g: GraveSummary): Certificate {
     evidenceLinks: [],
     asOf: '2026-11-23',
     modelVersion: 'v2',
+    narrative: null,
+    narrativeSource: null,
+    narrativeVersion: null,
   };
 }
 

@@ -34,3 +34,13 @@ output "role_boundary_arn" {
   description = "The permissions boundary of the role (the env root tests assert which of the three it is)."
   value       = aws_iam_role.this.permissions_boundary
 }
+
+output "settings" {
+  description = "Memory, timeout, reserved concurrency and handler of this function, for a parent module's assertions."
+  value = {
+    memory_size          = var.memory_size
+    timeout              = var.timeout
+    reserved_concurrency = var.reserved_concurrency
+    handler              = var.handler
+  }
+}

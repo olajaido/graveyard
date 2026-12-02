@@ -15,6 +15,8 @@ from core.purl import package_key, parse_purl
 
 SCAN_TTL_SECONDS: Final = 30 * 24 * 3600
 AUTOPSY_TTL_SECONDS: Final = 24 * 3600
+NARRATION_TTL_SECONDS: Final = 24 * 3600
+BUDGET_TTL_SECONDS: Final = 3 * 24 * 3600
 UPDATABLE_META: Final = frozenset(
     {"status", "stage", "counts", "partial", "modelVersion", "errorCode", "updatedAt", "services"}
 )
@@ -86,6 +88,28 @@ class ScanTable(Protocol):
     def get_autopsies(self, purls: Sequence[str]) -> dict[str, Doc]: ...
 
     def put_autopsy(self, purl: str, doc: Mapping[str, Any]) -> None: ...
+
+
+class NarrateStore(Protocol):
+    """What the narrate task needs of the table (weekend-p1 design 3.6): the nodes of a
+    scan, the narration cache (``PKG#<purl>`` / ``NARR#<hash>``, 24 h), the node-narrative
+    write and the daily Bedrock token counter (``BUDGET#bedrock`` / ``DAY#<yyyymmdd>``)."""
+
+    def list_nodes(self, scan_id: str) -> list[Doc]: ...
+
+    def set_narrative(
+        self, scan_id: str, purl: str, text: str, source: str, version: str
+    ) -> None: ...
+
+    def get_narration(self, purl: str, key: str) -> Doc | None: ...
+
+    def put_narration(
+        self, purl: str, key: str, doc: Mapping[str, Any], ttl_seconds: int
+    ) -> None: ...
+
+    def try_spend_tokens(self, day: str, amount: int, cap: int) -> bool: ...
+
+    def adjust_tokens(self, day: str, delta: int) -> None: ...
 
 
 # ---------------------------------------------------------------------------- boto3
@@ -212,3 +236,71 @@ class DynamoScanTable:
         if item is None or int(item.get("ttl", 0)) <= self._clock():
             return None
         return item
+
+    # ------------------------------------------------------- narrate (weekend-p1 3.6)
+    def set_narrative(self, scan_id: str, purl: str, text: str, source: str, version: str) -> None:
+        """Write the narrative onto the node document. The node is read, the three
+        fields are added and the whole document is written back under the same key."""
+        node = self.get_node(scan_id, purl)
+        if node is None:
+            return
+        node["narrative"] = text
+        node["narrativeSource"] = source
+        node["narrativeVersion"] = version
+        self.put_nodes(scan_id, [node])
+
+    def get_narration(self, purl: str, key: str) -> Doc | None:
+        item = self._live(
+            self._table.get_item(Key={"pk": f"PKG#{purl_key(purl)}", "sk": f"NARR#{key}"}).get(
+                "Item"
+            )
+        )
+        if item is None:
+            return None
+        doc: Doc = json.loads(item["doc"])
+        doc["ttl"] = int(item.get("ttl", 0))
+        return doc
+
+    def put_narration(self, purl: str, key: str, doc: Mapping[str, Any], ttl_seconds: int) -> None:
+        self._table.put_item(
+            Item={
+                "pk": f"PKG#{purl_key(purl)}",
+                "sk": f"NARR#{key}",
+                "doc": json.dumps(dict(doc), separators=(",", ":")),
+                "ttl": self._clock() + ttl_seconds,
+            }
+        )
+
+    def try_spend_tokens(self, day: str, amount: int, cap: int) -> bool:
+        """Atomically reserve ``amount`` of the daily token counter, or learn the cap is
+        reached. The condition fails when the reserved total would pass ``cap``."""
+        from botocore.exceptions import ClientError
+
+        try:
+            self._table.update_item(
+                Key={"pk": "BUDGET#bedrock", "sk": f"DAY#{day}"},
+                UpdateExpression="SET ttl = :ttl ADD tokens :n",
+                ConditionExpression="attribute_not_exists(tokens) OR tokens <= :room",
+                ExpressionAttributeValues={
+                    ":n": {"N": str(amount)},
+                    ":room": {"N": str(max(0, cap - amount))},
+                    ":ttl": {"N": str(self._clock() + BUDGET_TTL_SECONDS)},
+                },
+            )
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+                return False
+            raise
+        return True
+
+    def adjust_tokens(self, day: str, delta: int) -> None:
+        """Settle the counter after a call: add ``actual - estimate`` (never below zero)."""
+        item = self._live(
+            self._table.get_item(Key={"pk": "BUDGET#bedrock", "sk": f"DAY#{day}"}).get("Item")
+        )
+        current = int(item.get("tokens", 0)) if item else 0
+        self._table.update_item(
+            Key={"pk": "BUDGET#bedrock", "sk": f"DAY#{day}"},
+            UpdateExpression="SET tokens = :t",
+            ExpressionAttributeValues={":t": {"N": str(max(0, current + delta))}},
+        )

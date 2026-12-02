@@ -22,9 +22,11 @@ locals {
   # The state machine role carries the sfn boundary. Every function that calls no model, the rites function included, carries the
   # base boundary; the roles that call Bedrock (narrate, seance) will carry graveyard-<env>-boundary-ai (amendment A8).
   boundary_arn_sfn = "arn:${local.partition}:iam::${local.account_id}:policy/graveyard-ci/${local.name_prefix}-boundary-sfn"
+  # The ai boundary of the roles that call Bedrock (narrate): amendment A8, made by the bootstrap root.
+  boundary_arn_ai = "arn:${local.partition}:iam::${local.account_id}:policy/graveyard-ci/${local.name_prefix}-boundary-ai"
   # Feature flags that start on when the parameter is first created (weekend-rites WR-FLAG-2). Every flag but these starts off, and
   # prod starts with none on: the maintainer turns a flag on there by hand when a feature is to be shown.
-  flag_initial = local.env == "prod" ? {} : { rites = "on" }
+  flag_initial = local.env == "prod" ? {} : { rites = "on", narrate = "on" }
 }
 locals {
   # Names of the edge (spec infra-edge, EDGE-DNS-2). The same text in both roots; only local.env differs.

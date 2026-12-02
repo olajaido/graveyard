@@ -234,6 +234,61 @@ describe('a certificate with every optional field empty', () => {
   });
 });
 
+describe('the narrative (weekend-p1 WP1-NAR-11)', () => {
+  it('shows a model narrative in the Cause of death field, labelled as AI-written', async () => {
+    const cert: Certificate = {
+      ...lodashCertificate,
+      narrative:
+        'lodash.template has been quiet since its last release in 2016. Its source reports it as deprecated, and a known vulnerability has no fix.',
+      narrativeSource: 'model',
+      narrativeVersion: 'n1',
+    };
+    mockApi({ certificates: { [HAUNTED_SCAN_ID]: { [cert.purl]: cert } } });
+    await page();
+    expect(field('Cause of death')).toHaveTextContent('quiet since its last release');
+    expect(screen.getByText('Written by an AI from the evidence below')).toBeInTheDocument();
+    // the deterministic cause is replaced, not duplicated
+    expect(
+      screen.queryByText(
+        'Declared dead: its source reports it as deprecated, archived or retired.',
+      ),
+    ).toBeNull();
+  });
+  it('shows a template narrative with no AI label', async () => {
+    const cert: Certificate = {
+      ...lodashCertificate,
+      narrative: 'Declared dead: its source reports it as deprecated, archived or retired.',
+      narrativeSource: 'template',
+      narrativeVersion: 'n1',
+    };
+    mockApi({ certificates: { [HAUNTED_SCAN_ID]: { [cert.purl]: cert } } });
+    await page();
+    expect(field('Cause of death')).toHaveTextContent('Declared dead: its source');
+    expect(screen.queryByText('Written by an AI from the evidence below')).toBeNull();
+  });
+  it('shows the deterministic cause when there is no narrative', async () => {
+    mockApi();
+    await page();
+    expect(field('Cause of death')).toHaveTextContent(
+      'Declared dead: its source reports it as deprecated, archived or retired.',
+    );
+    expect(screen.queryByText('Written by an AI from the evidence below')).toBeNull();
+  });
+  it('renders the narrative as plain text with no axe violations', async () => {
+    const cert: Certificate = {
+      ...lodashCertificate,
+      narrative:
+        'lodash.template has been quiet for years. Its repository last saw a push long ago.',
+      narrativeSource: 'model',
+      narrativeVersion: 'n1',
+    };
+    mockApi({ certificates: { [HAUNTED_SCAN_ID]: { [cert.purl]: cert } } });
+    const { container } = render(<CertificatePage client={client} />);
+    await screen.findByRole('heading', { level: 1 });
+    expect(container.querySelector('[dangerouslySetInnerHTML]')).toBeNull();
+    await expectNoViolations(container, { wholePage: true });
+  });
+});
 describe('other certificates', () => {
   it('writes a wounded, alive package as a certificate of condition with its own seal word', async () => {
     const g = hauntedGraves.items.find((x) => x.state === 'alive' && x.wounded)!;
