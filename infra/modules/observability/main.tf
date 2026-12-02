@@ -150,3 +150,21 @@ resource "aws_cloudwatch_metric_alarm" "kill_switch" {
   alarm_actions       = local.alarm_action
   depends_on          = [aws_cloudwatch_log_metric_filter.kill_switch]
 }
+
+# Bedrock daily token usage (WP1-NAR-7, WP1-NAR-9): the BedrockTokens custom metric the narrate
+# function emits per call, summed over a day, against the daily cap. The threshold is 70 percent of
+# the cap (WP1-OBS-2, PRD 12.1) and comes from the same variable that writes the SSM parameter
+# (WP1-OBS-5). No data yet means not breaching (WP1-OBS-6).
+resource "aws_cloudwatch_metric_alarm" "bedrock_tokens" {
+  alarm_name          = "${var.name_prefix}-bedrock-tokens-cap"
+  alarm_description   = "Bedrock token use passed 70 percent of the daily cap (cap: ${var.bedrock_daily_token_cap})."
+  namespace           = local.namespace
+  metric_name         = "BedrockTokens"
+  statistic           = "Sum"
+  period              = 86400
+  evaluation_periods  = 1
+  threshold           = var.bedrock_daily_token_cap * 0.7
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = local.alarm_action
+}

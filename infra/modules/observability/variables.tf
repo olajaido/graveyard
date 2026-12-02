@@ -56,3 +56,11 @@ variable "table_name" {
   type        = string
   description = "Name of the DynamoDB table."
 }
+variable "bedrock_daily_token_cap" {
+  type        = number
+  description = "Per-day Bedrock token cap. The same value the data module writes to the SSM parameter, so the alarm threshold cannot drift from the cap (WP1-OBS-5, WP1-NAR-7). The BedrockTokens alarm sits at 70 percent of it (WP1-OBS-2, PRD 12.1)."
+  validation {
+    condition     = var.bedrock_daily_token_cap >= 1000 && var.bedrock_daily_token_cap <= 10000000
+    error_message = "Use 1,000 to 10,000,000 tokens."
+  }
+}

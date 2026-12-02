@@ -6,14 +6,15 @@ override_resource {
   values          = { arn = "arn:aws:sns:eu-west-2:123456789012:graveyard-dev-alerts" }
 }
 variables {
-  name_prefix        = "graveyard-dev"
-  env                = "dev"
-  account_id         = "123456789012"
-  function_names     = ["graveyard-dev-fetch", "graveyard-dev-api"]
-  api_function_name  = "graveyard-dev-api"
-  state_machine_name = "graveyard-dev-scan"
-  api_id             = "abc123"
-  table_name         = "graveyard-dev-data"
+  name_prefix             = "graveyard-dev"
+  env                     = "dev"
+  account_id              = "123456789012"
+  function_names          = ["graveyard-dev-fetch", "graveyard-dev-api", "graveyard-dev-narrate"]
+  api_function_name       = "graveyard-dev-api"
+  state_machine_name      = "graveyard-dev-scan"
+  api_id                  = "abc123"
+  table_name              = "graveyard-dev-data"
+  bedrock_daily_token_cap = 300000
 }
 run "every_alarm_notifies_the_topic_and_is_named_with_the_prefix" {
   command = plan
@@ -160,5 +161,54 @@ run "the_dashboard_covers_the_metrics_that_exist_today" {
   assert {
     condition     = !contains([for w in jsondecode(aws_cloudwatch_dashboard.overview.dashboard_body).widgets : try(w.properties.title, "")], "GitHub rate limit")
     error_message = "The GitHub, Bedrock, rites and canary widgets come in T2.3 with the metrics that need them."
+  }
+}
+
+# The Bedrock token alarm and the narrate widgets of weekend-p1 T4 (WP1-NAR-9, WP1-OBS-2,
+# WP1-OBS-5): the threshold is 70 percent of the same variable that writes the SSM parameter,
+# and the dashboard shows the tokens and the fallback reasons in fully expanded rows.
+run "the_bedrock_token_alarm_sits_at_70_percent_of_the_cap" {
+  command = plan
+
+  assert {
+    condition     = aws_cloudwatch_metric_alarm.bedrock_tokens.metric_name == "BedrockTokens" && aws_cloudwatch_metric_alarm.bedrock_tokens.namespace == "Graveyard/dev"
+    error_message = "The alarm watches the BedrockTokens custom metric of the narrate function."
+  }
+  assert {
+    condition     = aws_cloudwatch_metric_alarm.bedrock_tokens.threshold == 210000 && aws_cloudwatch_metric_alarm.bedrock_tokens.period == 86400 && aws_cloudwatch_metric_alarm.bedrock_tokens.statistic == "Sum"
+    error_message = "The daily sum above 70 percent of the 300,000 cap (WP1-OBS-2, PRD 12.1)."
+  }
+  assert {
+    condition     = one(aws_cloudwatch_metric_alarm.bedrock_tokens.alarm_actions) == "arn:aws:sns:eu-west-2:123456789012:graveyard-dev-alerts" && aws_cloudwatch_metric_alarm.bedrock_tokens.treat_missing_data == "notBreaching"
+    error_message = "Routed to the topic; no data yet is not breaching (WP1-OBS-6)."
+  }
+  assert {
+    condition     = alltrue([for a in [aws_cloudwatch_metric_alarm.bedrock_tokens] : one(a.alarm_actions) != ""])
+    error_message = "The new alarm notifies the alerts topic (PRD 12.1)."
+  }
+}
+
+run "the_dashboard_shows_the_bedrock_tokens_and_the_narrate_fallbacks" {
+  command = plan
+
+  assert {
+    condition     = contains([for w in jsondecode(aws_cloudwatch_dashboard.overview.dashboard_body).widgets : try(w.properties.title, "")], "Bedrock tokens per day (sum)")
+    error_message = "The tokens widget exists (T4, WP1-NAR-9)."
+  }
+  assert {
+    condition     = contains([for w in jsondecode(aws_cloudwatch_dashboard.overview.dashboard_body).widgets : try(w.properties.title, "")], "Narrate fallbacks by reason")
+    error_message = "The fallback-reasons widget exists."
+  }
+  assert {
+    condition     = one([for w in jsondecode(aws_cloudwatch_dashboard.overview.dashboard_body).widgets : w.properties if try(w.properties.title, "") == "Bedrock tokens per day (sum)"]).metrics == [["Graveyard/dev", "BedrockTokens"]]
+    error_message = "The tokens row is fully expanded: namespace and metric name, no shorthand."
+  }
+  assert {
+    condition     = alltrue([for m in one([for w in jsondecode(aws_cloudwatch_dashboard.overview.dashboard_body).widgets : w.properties if try(w.properties.title, "") == "Narrate fallbacks by reason"]).metrics : m[0] == "Graveyard/dev" && m[1] == "NarrateFallback" && m[2] == "reason" && length(m) == 4])
+    error_message = "Every fallback row is fully expanded with its reason dimension pair."
+  }
+  assert {
+    condition     = contains([for w in jsondecode(aws_cloudwatch_dashboard.overview.dashboard_body).widgets : try(w.properties.title, "")], "Recent api errors")
+    error_message = "The log widget is unchanged."
   }
 }

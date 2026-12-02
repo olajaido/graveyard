@@ -2,23 +2,24 @@
 # definition is decoded from the plan and checked as data.
 mock_provider "aws" {}
 variables {
-  name_prefix               = "graveyard-dev"
-  env                       = "dev"
-  account_id                = "123456789012"
-  boundary_arn              = "arn:aws:iam::123456789012:policy/graveyard-ci/graveyard-dev-boundary"
-  sfn_boundary_arn          = "arn:aws:iam::123456789012:policy/graveyard-ci/graveyard-dev-boundary-sfn"
-  table_name                = "graveyard-dev-data"
-  table_arn                 = "arn:aws:dynamodb:eu-west-2:123456789012:table/graveyard-dev-data"
-  bucket_name               = "graveyard-dev-artefacts-20260101"
-  bucket_arn                = "arn:aws:s3:::graveyard-dev-artefacts-20260101"
-  kms_key_arn               = "arn:aws:kms:eu-west-2:123456789012:key/00000000-0000-0000-0000-000000000000"
-  reader_secret_arn         = "arn:aws:secretsmanager:eu-west-2:123456789012:secret:graveyard/dev/github/reader-AbCdEf"
-  reader_secret_name        = "graveyard/dev/github/reader"
-  ssm_parameter_arn_pattern = "arn:aws:ssm:eu-west-2:123456789012:parameter/graveyard/dev/*"
-  lambda_zip_path           = "tests/fixtures/lambda.zip"
-  lambda_zip_sha256         = "9940df3df16c98c88fcc166e2fe9bd3fb6c2dc3c4e7b36254445ea3cae987a5d"
-  syft_layer_zip_path       = "tests/fixtures/syft-layer.zip"
-  syft_layer_sha256         = "9940df3df16c98c88fcc166e2fe9bd3fb6c2dc3c4e7b36254445ea3cae987a5d"
+  name_prefix                = "graveyard-dev"
+  env                        = "dev"
+  account_id                 = "123456789012"
+  boundary_arn               = "arn:aws:iam::123456789012:policy/graveyard-ci/graveyard-dev-boundary"
+  sfn_boundary_arn           = "arn:aws:iam::123456789012:policy/graveyard-ci/graveyard-dev-boundary-sfn"
+  table_name                 = "graveyard-dev-data"
+  table_arn                  = "arn:aws:dynamodb:eu-west-2:123456789012:table/graveyard-dev-data"
+  bucket_name                = "graveyard-dev-artefacts-20260101"
+  bucket_arn                 = "arn:aws:s3:::graveyard-dev-artefacts-20260101"
+  kms_key_arn                = "arn:aws:kms:eu-west-2:123456789012:key/00000000-0000-0000-0000-000000000000"
+  reader_secret_arn          = "arn:aws:secretsmanager:eu-west-2:123456789012:secret:graveyard/dev/github/reader-AbCdEf"
+  reader_secret_name         = "graveyard/dev/github/reader"
+  ssm_parameter_arn_pattern  = "arn:aws:ssm:eu-west-2:123456789012:parameter/graveyard/dev/*"
+  lambda_zip_path            = "tests/fixtures/lambda.zip"
+  lambda_zip_sha256          = "9940df3df16c98c88fcc166e2fe9bd3fb6c2dc3c4e7b36254445ea3cae987a5d"
+  syft_layer_zip_path        = "tests/fixtures/syft-layer.zip"
+  syft_layer_sha256          = "9940df3df16c98c88fcc166e2fe9bd3fb6c2dc3c4e7b36254445ea3cae987a5d"
+  narrate_function_alias_arn = "arn:aws:lambda:eu-west-2:123456789012:function:graveyard-dev-narrate:live"
 }
 run "seven_functions_with_the_live_alias_and_the_layer_on_syft_only" {
   command = plan
@@ -65,14 +66,14 @@ run "the_workflow_has_the_states_in_order_and_a_five_minute_timeout" {
     error_message = "300 seconds (PRD section 10.6)."
   }
   assert {
-    condition     = [for s in ["Validate", "FetchManifests", "StageSbom", "GenerateSBOM", "BuildGraph", "StageAutopsy", "AutopsyMap", "Classify", "Finalise"] : jsondecode(aws_sfn_state_machine.scan.definition).States[s].Type] == ["Task", "Task", "Task", "Map", "Task", "Task", "Map", "Task", "Task"]
-    error_message = "Nine states in the main line: the seven of SB-WF-1 and the two stage writes of ui-core B1 and B2; two of them maps."
+    condition     = [for s in ["Validate", "FetchManifests", "StageSbom", "GenerateSBOM", "BuildGraph", "StageAutopsy", "AutopsyMap", "Classify", "StageNarrate", "Narrate", "Finalise"] : jsondecode(aws_sfn_state_machine.scan.definition).States[s].Type] == ["Task", "Task", "Task", "Map", "Task", "Task", "Map", "Task", "Task", "Task", "Task"]
+    error_message = "Eleven states in the main line: the nine of SB-WF-1 and ui-core, plus the two narrate states of weekend-p1 T4.1."
   }
   assert {
     condition = [
-      for s in ["Validate", "FetchManifests", "StageSbom", "GenerateSBOM", "BuildGraph", "StageAutopsy", "AutopsyMap", "Classify"] : jsondecode(aws_sfn_state_machine.scan.definition).States[s].Next
-    ] == ["FetchManifests", "StageSbom", "GenerateSBOM", "BuildGraph", "StageAutopsy", "AutopsyMap", "Classify", "Finalise"]
-    error_message = "The order is Validate to Finalise."
+      for s in ["Validate", "FetchManifests", "StageSbom", "GenerateSBOM", "BuildGraph", "StageAutopsy", "AutopsyMap", "Classify", "StageNarrate", "Narrate"] : jsondecode(aws_sfn_state_machine.scan.definition).States[s].Next
+    ] == ["FetchManifests", "StageSbom", "GenerateSBOM", "BuildGraph", "StageAutopsy", "AutopsyMap", "Classify", "StageNarrate", "Narrate", "Finalise"]
+    error_message = "The order is Validate to Finalise, with narrate between Classify and Finalise (WP1-NAR-1)."
   }
   assert {
     condition     = jsondecode(aws_sfn_state_machine.scan.definition).States.Finalise.End == true
@@ -83,10 +84,10 @@ run "every_state_that_can_fail_catches_to_handle_error" {
   command = plan
   assert {
     condition = alltrue([
-      for s in ["Validate", "FetchManifests", "StageSbom", "GenerateSBOM", "BuildGraph", "StageAutopsy", "AutopsyMap", "Classify", "Finalise"] :
+      for s in ["Validate", "FetchManifests", "StageSbom", "GenerateSBOM", "BuildGraph", "StageAutopsy", "AutopsyMap", "Classify", "StageNarrate", "Finalise"] :
       jsondecode(aws_sfn_state_machine.scan.definition).States[s].Catch[0].ErrorEquals == ["States.ALL"] && jsondecode(aws_sfn_state_machine.scan.definition).States[s].Catch[0].Next == "HandleError"
     ])
-    error_message = "A Catch for States.ALL to HandleError on every state (SB-WF-2)."
+    error_message = "A Catch for States.ALL to HandleError on every state that can fail (SB-WF-2)."
   }
   assert {
     condition = alltrue([
@@ -324,4 +325,35 @@ run "the_state_machine_role_needs_the_sfn_boundary" {
     sfn_boundary_arn = "arn:aws:iam::123456789012:policy/graveyard-ci/graveyard-dev-boundary"
   }
   expect_failures = [var.sfn_boundary_arn]
+}
+
+# The narrate states of weekend-p1 T4.1 (WP1-NAR-1, WP1-NAR-6): the stage write, then the
+# task; nothing else moved; a narration error never fails the scan.
+run "the_narrate_task_exists_with_a_catch_to_finalise_and_no_retry" {
+  command = plan
+
+  assert {
+    condition     = jsondecode(aws_sfn_state_machine.scan.definition).States.StageNarrate.Parameters.UpdateExpression == "SET stage = :s, updatedAt = :u" && jsondecode(aws_sfn_state_machine.scan.definition).States.StageNarrate.Parameters.ExpressionAttributeValues[":s"].S == "NARRATE"
+    error_message = "StageNarrate is a DynamoDB stage write of NARRATE (T4.1)."
+  }
+  assert {
+    condition     = jsondecode(aws_sfn_state_machine.scan.definition).States.StageNarrate.Next == "Narrate" && jsondecode(aws_sfn_state_machine.scan.definition).States.Narrate.Next == "Finalise"
+    error_message = "StageNarrate then Narrate then Finalise."
+  }
+  assert {
+    condition     = jsondecode(aws_sfn_state_machine.scan.definition).States.Narrate.TimeoutSeconds == 150 && length(try(jsondecode(aws_sfn_state_machine.scan.definition).States.Narrate.Retry, [])) == 0
+    error_message = "TimeoutSeconds 150, no Retry: the Lambda catches its own errors (T4.1)."
+  }
+  assert {
+    condition     = jsondecode(aws_sfn_state_machine.scan.definition).States.Narrate.Catch == [{ ErrorEquals = ["States.ALL"], ResultPath = null, Next = "Finalise" }]
+    error_message = "Every error of the Narrate task goes to Finalise: a scan never fails because narration failed (WP1-NAR-6, AU-4)."
+  }
+  assert {
+    condition     = jsondecode(aws_sfn_state_machine.scan.definition).States.Narrate.Parameters.FunctionName == "arn:aws:lambda:eu-west-2:123456789012:function:graveyard-dev-narrate:live"
+    error_message = "The state machine invokes the narrate live alias, never $LATEST (terraform.md)."
+  }
+  assert {
+    condition     = contains(flatten([for s in jsondecode(aws_iam_role_policy.sfn.policy).Statement : s.Resource if s.Sid == "InvokeTasks"]), "arn:aws:lambda:eu-west-2:123456789012:function:graveyard-dev-narrate:live")
+    error_message = "The state machine role may invoke the narrate alias and nothing more was added (iam-plan 5)."
+  }
 }

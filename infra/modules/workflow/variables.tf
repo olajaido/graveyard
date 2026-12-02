@@ -48,6 +48,14 @@ variable "sfn_boundary_arn" {
     error_message = "sfn_boundary_arn must be a graveyard-<env>-boundary-sfn policy ARN."
   }
 }
+variable "narrate_function_alias_arn" {
+  type        = string
+  description = "Live alias ARN of the narrate function (weekend-p1 T4.1), from the ai module. The state machine invokes it after Classify."
+  validation {
+    condition     = can(regex("^arn:[a-z-]+:lambda:eu-west-2:[0-9]{12}:function:graveyard-(dev|prod)-narrate:live$", var.narrate_function_alias_arn))
+    error_message = "narrate_function_alias_arn must be the live alias of graveyard-<env>-narrate."
+  }
+}
 variable "table_name" {
   type        = string
   description = "Name of the DynamoDB single table."

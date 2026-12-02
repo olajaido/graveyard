@@ -97,7 +97,7 @@ def test_scans_in_each_stage_conform() -> None:
             "manifests": [{"ecosystem": "pypi", "path": "services/worker/requirements.txt"}],
         },
     ]
-    for stage in ("VALIDATE", "FETCH", "SBOM", "GRAPH", "AUTOPSY", "CLASSIFY"):
+    for stage in ("VALIDATE", "FETCH", "SBOM", "GRAPH", "AUTOPSY", "CLASSIFY", "NARRATE"):
         table.update_scan(scan_id, status="RUNNING", stage=stage, services=services)
         table.scans[scan_id].update(progressTotal=208, progressExamined=50)
         out = body_of(get_scan(deps, scan_id))
@@ -174,6 +174,36 @@ def test_the_certificate_carries_via_and_the_evidence_links() -> None:
     assert unscored["signals"] is None
 
 
+def test_the_certificate_carries_the_narrative_or_nulls() -> None:
+    deps, scan_id = seeded()
+    purl = "pkg:npm/lodash.template@3.6.2"
+    # A narrated node: the model narrative, its source and its version (WP1-NAR-11).
+    for stored in deps.table.nodes[scan_id].values():  # type: ignore[attr-defined]
+        if stored["purl"] == purl:
+            stored.update(
+                narrative="lodash.template has been quiet for years. Its source declared it dead.",
+                narrativeSource="model",
+                narrativeVersion="n1",
+            )
+    cert = body_of(grave(deps, scan_id, quote(purl, safe="")))
+    assert cert["narrativeSource"] == "model" and cert["narrativeVersion"] == "n1"
+    assert cert["narrative"].startswith("lodash.template")
+    assert_conforms("Certificate", cert)
+    # The template fallback is a valid source too.
+    for stored in deps.table.nodes[scan_id].values():  # type: ignore[attr-defined]
+        if stored["purl"] == purl:
+            stored.update(narrativeSource="template")
+    fallback = body_of(grave(deps, scan_id, quote(purl, safe="")))
+    assert_conforms("Certificate", fallback)
+    # A node of a scan made before narrate has the fields as null, never missing.
+    other = body_of(grave(deps, scan_id, quote("pkg:npm/gulp-util@3.0.8", safe="")))
+    assert other["narrative"] is None and other["narrativeSource"] is None
+    assert other["narrativeVersion"] is None
+    assert_conforms("Certificate", other)
+    # The schema rejects a source outside the enum.
+    assert check_schema("Certificate", {**cert, "narrativeSource": "ghost"}) != []
+
+
 # ------------------------------------------------------------------------------- the checker
 def test_the_checker_can_fail() -> None:
     deps, scan_id = seeded()
@@ -211,10 +241,10 @@ def test_openapi_stages_are_the_ones_the_workflow_and_the_api_write() -> None:
     }
     written |= {"QUEUED", "DONE"}  # the API writes QUEUED, finalise writes DONE
     machine = (BACKEND.parent / "infra/modules/workflow/main.tf").read_text()
-    pairs = re.findall(r'Sbom = "([A-Z]+)", Autopsy = "([A-Z]+)"', machine)
+    pairs = re.findall(r'Sbom = "([A-Z]+)", Autopsy = "([A-Z]+)", Narrate = "([A-Z]+)"', machine)
     assert (
         len(pairs) == 1
-    )  # the two stages the state machine writes (workflow main.tf, stage_state)
+    )  # the three stages the state machine writes (workflow main.tf, stage_state)
     written |= set(pairs[0])
     assert written == enum, (written, enum)
 

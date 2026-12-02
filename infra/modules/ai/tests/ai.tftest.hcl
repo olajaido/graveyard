@@ -15,6 +15,77 @@ override_resource {
 variables {
   name_prefix = "graveyard-dev"
   env         = "dev"
+  # The narrate function (T4.1). The zip fixture is the one the workflow module's tests use.
+  account_id                 = "123456789012"
+  partition                  = "aws"
+  region                     = "eu-west-2"
+  boundary_arn_ai            = "arn:aws:iam::123456789012:policy/graveyard-ci/graveyard-dev-boundary-ai"
+  table_name                 = "graveyard-dev-data"
+  table_arn                  = "arn:aws:dynamodb:eu-west-2:123456789012:table/graveyard-dev-data"
+  kms_key_arn                = "arn:aws:kms:eu-west-2:123456789012:key/00000000-0000-0000-0000-000000000000"
+  ssm_parameter_arn_pattern  = "arn:aws:ssm:eu-west-2:123456789012:parameter/graveyard/dev/*"
+  bedrock_narrate_profile_id = "eu.anthropic.claude-haiku-5-5"
+  lambda_zip_path            = "../workflow/tests/fixtures/lambda.zip"
+  lambda_zip_sha256          = "9940df3df16c98c88fcc166e2fe9bd3fb6c2dc3c4e7b36254445ea3cae987a5d"
+}
+
+run "the_narrate_function_carries_the_ai_boundary_and_only_the_bedrock_grants" {
+  command = plan
+
+  assert {
+    condition     = module.narrate_fn.function_name == "graveyard-dev-narrate" && output.narrate_function_name == "graveyard-dev-narrate"
+    error_message = "The function is graveyard-<env>-narrate (INF-NAME-1)."
+  }
+  assert {
+    # The alias ARN is only known after apply; the workflow module's test pins the
+    # state machine to the live alias, and the env root passes this module's output.
+    condition     = output.narrate_function_name == "graveyard-dev-narrate" && output.narrate_settings.handler == "workflow.narrate.handler"
+    error_message = "The function name and handler come through; the live alias is the one the state machine invokes (terraform.md)."
+  }
+  assert {
+    condition     = output.narrate_settings.reserved_concurrency == 3 && output.narrate_settings.timeout == 150 && output.narrate_settings.memory_size == 512
+    error_message = "Reserved concurrency 3, timeout 150 s, 512 MB (T4.1)."
+  }
+  assert {
+    condition     = output.narrate_settings.handler == "workflow.narrate.handler"
+    error_message = "The narrate task handler."
+  }
+  assert {
+    condition     = module.narrate_fn.role_boundary_arn == "arn:aws:iam::123456789012:policy/graveyard-ci/graveyard-dev-boundary-ai"
+    error_message = "The narrate role carries the ai boundary (amendment A8): it is the one that calls Bedrock."
+  }
+  assert {
+    condition = alltrue([
+      for s in jsondecode(output.narrate_policy_json).Statement : !contains(["*"], s.Sid)
+    ])
+    error_message = "No unnamed statement."
+  }
+  assert {
+    condition     = toset([for s in jsondecode(output.narrate_policy_json).Statement : s.Sid]) == toset(["Logs", "XRay", "Parameters", "Table", "Key", "BedrockProfile", "BedrockModels", "Guardrail"])
+    error_message = "Exactly the iam-plan 5 statements: Logs, XRay (base), SSM, the table, the key, the two Bedrock model statements and the guardrail."
+  }
+  assert {
+    condition = !anytrue([
+      for s in jsondecode(output.narrate_policy_json).Statement : contains(s.Action, "bedrock:InvokeModelWithResponseStream") || contains(s.Action, "s3:*") || contains(s.Action, "secretsmanager:GetSecretValue")
+    ])
+    error_message = "No streaming action, no S3, no secret (iam-plan 5, D-IAM-2)."
+  }
+  assert {
+    condition     = contains(flatten([for s in jsondecode(output.narrate_policy_json).Statement : s.Resource if s.Sid == "BedrockProfile"]), "arn:aws:bedrock:eu-west-2:123456789012:inference-profile/eu.anthropic.claude-haiku-5-5")
+    error_message = "InvokeModel on the narrate profile only."
+  }
+  assert {
+    condition     = length(one([for s in jsondecode(output.narrate_policy_json).Statement : s.Resource if s.Sid == "BedrockModels"])) == 7
+    error_message = "The seven haiku foundation-model ARNs behind the profile, no more."
+  }
+  assert {
+    condition     = contains(flatten([for s in jsondecode(output.narrate_policy_json).Statement : s.Resource if s.Sid == "Guardrail"]), "arn:aws:bedrock:eu-west-2:123456789012:guardrail/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+    error_message = "ApplyGuardrail on this module's guardrail only."
+  }
+  assert {
+    condition     = output.narrate_environment["TABLE_NAME"] == "graveyard-dev-data" && contains(keys(output.narrate_environment), "GUARDRAIL_ID") && contains(keys(output.narrate_environment), "GUARDRAIL_VERSION")
+    error_message = "TABLE_NAME, GUARDRAIL_ID and GUARDRAIL_VERSION as names only (SB-CFG-3)."
+  }
 }
 
 run "the_guardrail_is_classic_tier_prompt_attack_on_the_input_and_harm_filters_on_the_output" {

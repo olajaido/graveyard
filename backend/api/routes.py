@@ -337,6 +337,10 @@ def get_grave(event: Mapping[str, Any], deps: ApiDeps) -> dict[str, Any]:
         return problem(404, "No such package in this scan.")
     out = {k: v for k, v in node.items() if k != "key"}
     out.setdefault("via", None)  # a node stored before ui-core B3
+    # The narrative fields (WP1-NAR-11): absent on scans made before narrate, never on new ones.
+    out.setdefault("narrative", None)
+    out.setdefault("narrativeSource", None)
+    out.setdefault("narrativeVersion", None)
     signals = out.get("signals")
     advisories = signals.get("s7_advisories") if isinstance(signals, Mapping) else None
     out["evidenceLinks"] = evidence_links(

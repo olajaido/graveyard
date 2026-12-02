@@ -100,6 +100,15 @@ variable "bedrock_narrate_profile_id" {
     error_message = "The profile ID must start with eu. (never global.) and contain no wildcard."
   }
 }
+variable "bedrock_daily_token_cap" {
+  type        = number
+  default     = 300000
+  description = "Per-day Bedrock token cap: written to the SSM parameter by the data module and used for the BedrockTokens alarm threshold (WP1-OBS-5, so the two cannot drift)."
+  validation {
+    condition     = var.bedrock_daily_token_cap >= 1000 && var.bedrock_daily_token_cap <= 10000000
+    error_message = "Use 1,000 to 10,000,000 tokens."
+  }
+}
 variable "bedrock_rites_profile_id" {
   type        = string
   default     = "eu.anthropic.claude-sonnet-5-5"

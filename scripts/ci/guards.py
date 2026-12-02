@@ -12,6 +12,8 @@ Checks (each one is a subcommand; `all` is the default):
   distribution-acl  every aws_cloudfront_distribution sets web_acl_id (null is allowed, omitting it is not; infra-edge EDGE-WAF-1)
   manual-values     a value that a person puts in by hand is never written by Terraform: no aws_secretsmanager_secret_version, and
                     every aws_ssm_parameter whose value is "UNSET" ignores changes to its value (weekend-rites WR-GH-3, WR-GH-4)
+  bedrock-profile-defaults  the env roots' bedrock_*_profile_id defaults equal the bootstrap default, so the profile in IAM and the
+                    one in SSM cannot differ (weekend-p1 T3.5)
   iam-audit         every aws_* resource type under infra/modules, infra/envs and infra/bootstrap is in infra/iam-audit.json with a
                     covering policy statement and the state applied or documented (weekend-rites WR-IAM-5; a planned entry does not count)
 
@@ -370,6 +372,52 @@ def check_iam_audit(files: Files) -> List[Finding]:
             elif entry.get("state") not in AUDIT_USABLE_STATES:
                 found.append(Finding("iam-audit", path, number, f"{kind} is in {AUDIT_FILE} with state {entry.get('state')!r}; set applied or documented once its calls are matched"))
     return found
+BEDROCK_VARIABLE_BLOCK = re.compile(
+    r'variable\s+"bedrock_(narrate|rites)_profile_id"\s*\{(.*?)^\}', re.M | re.S
+)
+DEFAULT_VALUE = re.compile(r'default\s*=\s*"([^"]+)"')
+PROFILE_FILES = ("infra/envs/dev/variables.tf", "infra/envs/prod/variables.tf", "infra/bootstrap/variables.tf")
+
+
+def _profile_defaults(text: str) -> Dict[str, str]:
+    found: Dict[str, str] = {}
+    for match in BEDROCK_VARIABLE_BLOCK.finditer(text):
+        value = DEFAULT_VALUE.search(match.group(2))
+        if value is not None:
+            found[match.group(1)] = value.group(1)
+    return found
+
+
+def check_bedrock_profile_defaults(files: Files) -> List[Finding]:
+    """weekend-p1 T3.5: the env roots' default profile IDs equal the bootstrap default, so the
+    profile the ai boundary pins and the one the code calls through SSM cannot differ."""
+    found: List[Finding] = []
+    bootstrap = _profile_defaults(files.get("infra/bootstrap/variables.tf", ""))
+    if not bootstrap:
+        return found
+    for path in PROFILE_FILES[:2]:
+        defaults = _profile_defaults(files.get(path, ""))
+        for kind, value in sorted(defaults.items()):
+            if kind in bootstrap and value != bootstrap[kind]:
+                line = next(
+                    (
+                        number
+                        for number, text_line in enumerate(files.get(path, "").splitlines(), 1)
+                        if f'bedrock_{kind}_profile_id' in text_line and "variable" in text_line
+                    ),
+                    1,
+                )
+                found.append(
+                    Finding(
+                        "bedrock-profile-defaults",
+                        path,
+                        line,
+                        f"bedrock_{kind}_profile_id default {value!r} differs from the bootstrap default {bootstrap[kind]!r}",
+                    )
+                )
+    return found
+
+
 CHECKS: Dict[str, Callable[[Files], List[Finding]]] = {
     "account-ids": check_account_ids,
     "tracked-files": check_tracked_files,
@@ -383,6 +431,7 @@ CHECKS: Dict[str, Callable[[Files], List[Finding]]] = {
     "api-routes": check_api_routes,
     "iam-audit": check_iam_audit,
     "manual-values": check_manual_values,
+    "bedrock-profile-defaults": check_bedrock_profile_defaults,
 }
 
 

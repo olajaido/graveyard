@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from zipping import FILE_MODE, write_zip  # noqa: E402
 
 BACKEND = Path(__file__).resolve().parents[2] / "backend"
-CODE_PACKAGES = ("core", "sources", "cli", "exhume", "scan", "workflow", "api", "rites")
+CODE_PACKAGES = ("core", "sources", "cli", "exhume", "scan", "workflow", "api", "rites", "narrate")
 SKIP_DIRS = {"tests", "__pycache__"}
 SKIP_FILES = {"fakes.py", "conftest.py"}
 RUNTIME_PROVIDED = ("boto3", "botocore", "s3transfer", "jmespath")

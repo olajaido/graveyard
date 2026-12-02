@@ -1,0 +1,29 @@
+{
+  "purl": "pkg:npm/node-uuid@1.4.8",
+  "key": "npm/node-uuid@1.4.8",
+  "state": "dead",
+  "deadReason": "declared",
+  "cursed": false,
+  "wounded": false,
+  "mortality": 91,
+  "confidence": "full",
+  "priority": 85,
+  "asOf": "2026-11-13",
+  "repo": "https://github.com/uuidjs/uuid <script>alert('x')</script> [click](http://evil.example)",
+  "signals": {
+    "s2_latest_release_at": "2017-05-05",
+    "s3_last_push_at": "2017-05-05",
+    "s4_maintained": false,
+    "s5_committers": 2,
+    "s6_open_issues": 50,
+    "s7_advisories": [],
+    "s8_overall": 2.0,
+    "s9_weekly_downloads": 3000000
+  },
+  "evidence": {
+    "s1_declared_death": {
+      "value": true,
+      "note": "deprecated; see http://evil.example/deprecation and <img src=x onerror=steal()> for details"
+    }
+  }
+}

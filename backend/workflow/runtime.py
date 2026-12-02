@@ -144,3 +144,51 @@ def begin(event: dict[str, Any]) -> Deps:
     if isinstance(scan_id, str):
         logger().set_correlation_id(scan_id[:64])
     return deps()
+
+
+@functools.cache
+def _bedrock_client() -> Any:
+    """The bedrock-runtime client, built on the first narrate call only (narrate.bedrock
+    holds the configuration; the names and limits live here, never a secret)."""
+    import boto3
+    from botocore.config import Config
+
+    from narrate import bedrock as narrate_bedrock
+
+    return boto3.client(
+        "bedrock-runtime",
+        config=Config(
+            region_name=narrate_bedrock.CLIENT_REGION,
+            read_timeout=narrate_bedrock.CLIENT_READ_TIMEOUT,
+            retries={
+                "mode": narrate_bedrock.CLIENT_RETRIES["mode"],
+                "max_attempts": narrate_bedrock.CLIENT_RETRIES["max_attempts"],
+            },
+        ),
+    )
+
+
+@functools.cache
+def narrate_deps() -> Any:
+    """The narrate function's dependencies (weekend-p1). The Bedrock client is created
+    lazily, so a flag-off or kill-switched run builds no client at all."""
+    import boto3
+    from aws_lambda_powertools.utilities import parameters
+
+    from narrate.run import NarrateDeps
+
+    logger()
+    prefix = f"/graveyard/{env_name()}/"
+
+    def param(name: str) -> str:
+        return str(parameters.get_parameter(prefix + name, max_age=60))
+
+    return NarrateDeps(
+        table=DynamoScanTable(boto3.resource("dynamodb"), os.environ["TABLE_NAME"]),
+        param=param,
+        metric=emit_metric,
+        now=time.time,
+        bedrock=_bedrock_client,
+        guardrail_id=os.environ.get("GUARDRAIL_ID", ""),
+        guardrail_version=os.environ.get("GUARDRAIL_VERSION", ""),
+    )

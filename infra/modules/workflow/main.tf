@@ -47,7 +47,6 @@ locals {
     classify = [local.st.s3_get, local.st.ddb_nodes, local.st.key]
     finalise = [local.st.ddb_meta, local.st.key]
   }
-
   # ---- the state machine (SB-WF-1 to SB-WF-3, SB-WF-5) -------------------------------------------------------------
   lambda_retry = {
     ErrorEquals     = ["Lambda.ServiceException", "Lambda.AWSLambdaException", "Lambda.SdkClientException", "Lambda.TooManyRequestsException"]
@@ -89,7 +88,8 @@ locals {
   # Progress writes (ui-core B1, B2). DynamoDB service integrations of the state machine, so no Lambda changes and no
   # role statement changes: the state machine role already has UpdateItem on the table (TableUpdate). The key is the
   # scan's META item. StageAutopsy also sets the counter that CountBatch (in the Distributed Map) adds to.
-  stage_state = { for k, stage in { Sbom = "SBOM", Autopsy = "AUTOPSY" } : k => {
+  # StageNarrate (weekend-p1 T4.1) moves the stage to NARRATE before the Narrate task.
+  stage_state = { for k, stage in { Sbom = "SBOM", Autopsy = "AUTOPSY", Narrate = "NARRATE" } : k => {
     Type     = "Task"
     Resource = "arn:${local.p}:states:::dynamodb:updateItem"
     Parameters = {
@@ -98,16 +98,16 @@ locals {
         pk = { "S.$" = "States.Format('SCAN#{}', $.scanId)" }
         sk = { S = "META" }
       }
-      UpdateExpression    = k == "Sbom" ? "SET stage = :s, updatedAt = :u" : "SET stage = :s, progressTotal = :t, progressExamined = :z, updatedAt = :u"
+      UpdateExpression    = k == "Autopsy" ? "SET stage = :s, progressTotal = :t, progressExamined = :z, updatedAt = :u" : "SET stage = :s, updatedAt = :u"
       ConditionExpression = "attribute_exists(pk)"
       ExpressionAttributeValues = merge(
         { ":s" = { S = stage }, ":u" = { "S.$" = "$$.State.EnteredTime" } },
-        k == "Sbom" ? {} : { ":t" = { "N.$" = "States.Format('{}', $.graph.total)" }, ":z" = { N = "0" } },
+        k == "Autopsy" ? { ":t" = { "N.$" = "States.Format('{}', $.graph.total)" }, ":z" = { N = "0" } } : {},
       )
     }
     ResultPath = null
     Catch      = local.catch_all
-    Next       = k == "Sbom" ? "GenerateSBOM" : "AutopsyMap"
+    Next       = k == "Sbom" ? "GenerateSBOM" : k == "Narrate" ? "Narrate" : "AutopsyMap"
   } }
   definition = {
     Comment        = "Graveyard scan: validate, fetch, SBOM, graph, autopsy, classify, finalise"
@@ -276,6 +276,24 @@ locals {
         ResultPath     = "$.classify"
         Retry          = [local.lambda_retry]
         Catch          = local.catch_all
+        Next           = "StageNarrate"
+      }
+      # Narrate (weekend-p1 T4.1, WP1-NAR-1): the stage write, then the narrate Lambda. The task
+      # always returns: the Lambda catches its own errors, and every error of the narration is the
+      # template inside the node, so the Catch sends nothing to HandleError - it goes straight to
+      # Finalise (WP1-NAR-6: a scan never fails because narration failed).
+      StageNarrate = local.stage_state["Narrate"]
+      Narrate = {
+        Type     = "Task"
+        Resource = "arn:${local.p}:states:::lambda:invoke"
+        Parameters = {
+          FunctionName = var.narrate_function_alias_arn
+          Payload      = { "scanId.$" = "$.scanId" }
+        }
+        TimeoutSeconds = 150
+        Retry          = []
+        ResultPath     = "$.narrate"
+        Catch          = [{ ErrorEquals = ["States.ALL"], ResultPath = null, Next = "Finalise" }]
         Next           = "Finalise"
       }
       Finalise = {
@@ -310,7 +328,8 @@ locals {
   }
 
   sfn_statements = [
-    { Sid = "InvokeTasks", Effect = "Allow", Action = ["lambda:InvokeFunction"], Resource = values(local.alias_arns) },
+    # The narrate alias (T4.1) is passed in from the ai module; the task functions are built here.
+    { Sid = "InvokeTasks", Effect = "Allow", Action = ["lambda:InvokeFunction"], Resource = concat(values(local.alias_arns), [var.narrate_function_alias_arn]) },
     { Sid = "StartOwnExecutions", Effect = "Allow", Action = ["states:StartExecution"], Resource = [local.machine_arn, local.alias_arn] },
     {
       Sid      = "OwnExecutions"

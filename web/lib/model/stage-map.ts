@@ -18,6 +18,7 @@ const STAGE_LANTERN: Record<string, number> = {
   GRAPH: 3,
   AUTOPSY: 4,
   CLASSIFY: 5,
+  NARRATE: 5,
 };
 
 const STAGE_TEXT: Record<string, string> = {
@@ -28,6 +29,7 @@ const STAGE_TEXT: Record<string, string> = {
   GRAPH: 'Tracing the roots',
   AUTOPSY: 'Examining the bodies',
   CLASSIFY: 'Pronouncing',
+  NARRATE: 'Writing the epitaphs',
 };
 
 export interface LanternView {
