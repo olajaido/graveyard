@@ -164,9 +164,9 @@ run "the_dashboard_covers_the_metrics_that_exist_today" {
   }
 }
 
-# The Bedrock token alarm and the narrate widgets of weekend-p1 T4 (WP1-NAR-9, WP1-OBS-2,
-# WP1-OBS-5): the threshold is 70 percent of the same variable that writes the SSM parameter,
-# and the dashboard shows the tokens and the fallback reasons in fully expanded rows.
+# The Bedrock token alarm of weekend-p1 T4 (WP1-NAR-9, WP1-OBS-2, WP1-OBS-5): the threshold
+# is 70 percent of the same variable that writes the SSM parameter. The narrate dashboard
+# widgets were removed: PutDashboard rejected them (oneOf schema, 2 Dec 2026); the alarm stays.
 run "the_bedrock_token_alarm_sits_at_70_percent_of_the_cap" {
   command = plan
 
@@ -185,30 +185,5 @@ run "the_bedrock_token_alarm_sits_at_70_percent_of_the_cap" {
   assert {
     condition     = alltrue([for a in [aws_cloudwatch_metric_alarm.bedrock_tokens] : one(a.alarm_actions) != ""])
     error_message = "The new alarm notifies the alerts topic (PRD 12.1)."
-  }
-}
-
-run "the_dashboard_shows_the_bedrock_tokens_and_the_narrate_fallbacks" {
-  command = plan
-
-  assert {
-    condition     = contains([for w in jsondecode(aws_cloudwatch_dashboard.overview.dashboard_body).widgets : try(w.properties.title, "")], "Bedrock tokens per day (sum)")
-    error_message = "The tokens widget exists (T4, WP1-NAR-9)."
-  }
-  assert {
-    condition     = contains([for w in jsondecode(aws_cloudwatch_dashboard.overview.dashboard_body).widgets : try(w.properties.title, "")], "Narrate fallbacks by reason")
-    error_message = "The fallback-reasons widget exists."
-  }
-  assert {
-    condition     = one([for w in jsondecode(aws_cloudwatch_dashboard.overview.dashboard_body).widgets : w.properties if try(w.properties.title, "") == "Bedrock tokens per day (sum)"]).metrics == [["Graveyard/dev", "BedrockTokens"]]
-    error_message = "The tokens row is fully expanded: namespace and metric name, no shorthand."
-  }
-  assert {
-    condition     = alltrue([for m in one([for w in jsondecode(aws_cloudwatch_dashboard.overview.dashboard_body).widgets : w.properties if try(w.properties.title, "") == "Narrate fallbacks by reason"]).metrics : m[0] == "Graveyard/dev" && m[1] == "NarrateFallback" && m[2] == "reason" && length(m) == 4])
-    error_message = "Every fallback row is fully expanded with its reason dimension pair."
-  }
-  assert {
-    condition     = contains([for w in jsondecode(aws_cloudwatch_dashboard.overview.dashboard_body).widgets : try(w.properties.title, "")], "Recent api errors")
-    error_message = "The log widget is unchanged."
   }
 }

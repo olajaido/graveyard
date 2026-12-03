@@ -273,18 +273,27 @@ class DynamoScanTable:
 
     def try_spend_tokens(self, day: str, amount: int, cap: int) -> bool:
         """Atomically reserve ``amount`` of the daily token counter, or learn the cap is
-        reached. The condition fails when the reserved total would pass ``cap``."""
+        reached (WP1-NAR-7).
+
+        The values are plain Python ints, never ``{"N": ...}`` typed dicts: with the
+        resource-level ``Table.update_item`` a typed dict becomes a Map operand and the
+        comparison fails with ValidationException (the live dev failure of 2 Dec 2026,
+        store.py try_spend_tokens). The headroom is computed here, in Python, because a
+        ConditionExpression holds no arithmetic.
+        """
         from botocore.exceptions import ClientError
 
+        headroom = cap - amount
         try:
             self._table.update_item(
                 Key={"pk": "BUDGET#bedrock", "sk": f"DAY#{day}"},
-                UpdateExpression="SET ttl = :ttl ADD tokens :n",
-                ConditionExpression="attribute_not_exists(tokens) OR tokens <= :room",
+                UpdateExpression="SET #ttl = :ttl ADD #used :est",
+                ConditionExpression="attribute_not_exists(#used) OR #used <= :headroom",
+                ExpressionAttributeNames={"#ttl": "ttl", "#used": "tokens"},
                 ExpressionAttributeValues={
-                    ":n": {"N": str(amount)},
-                    ":room": {"N": str(max(0, cap - amount))},
-                    ":ttl": {"N": str(self._clock() + BUDGET_TTL_SECONDS)},
+                    ":est": int(amount),
+                    ":headroom": int(headroom),
+                    ":ttl": int(self._clock() + BUDGET_TTL_SECONDS),
                 },
             )
         except ClientError as exc:
@@ -294,13 +303,17 @@ class DynamoScanTable:
         return True
 
     def adjust_tokens(self, day: str, delta: int) -> None:
-        """Settle the counter after a call: add ``actual - estimate`` (never below zero)."""
+        """Settle the counter after a call: add ``actual - estimate`` (never below zero).
+
+        Read-then-set, both with plain values; a concurrent writer can only make the
+        counter larger, never negative."""
         item = self._live(
             self._table.get_item(Key={"pk": "BUDGET#bedrock", "sk": f"DAY#{day}"}).get("Item")
         )
         current = int(item.get("tokens", 0)) if item else 0
         self._table.update_item(
             Key={"pk": "BUDGET#bedrock", "sk": f"DAY#{day}"},
-            UpdateExpression="SET tokens = :t",
-            ExpressionAttributeValues={":t": {"N": str(max(0, current + delta))}},
+            UpdateExpression="SET #used = :total",
+            ExpressionAttributeNames={"#used": "tokens"},
+            ExpressionAttributeValues={":total": int(max(0, current + delta))},
         )

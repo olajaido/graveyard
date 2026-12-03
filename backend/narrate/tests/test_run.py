@@ -3,16 +3,20 @@ kill switch. Every failure path leaves a template and the scan alive (AU-4)."""
 
 from __future__ import annotations
 
+from typing import Any
+
 from botocore.exceptions import ClientError
 
 from narrate import run as narrate_run
 from narrate.tests.support import (
+    SCAN_ID,
     FakeBedrock,
     clear_narrative,
     make_deps,
     node,
     scan_with,
 )
+from scan.fakes import FakeTable
 from scan.store import purl_key
 
 
@@ -224,3 +228,59 @@ def test_bad_scan_id_is_skipped_not_raised() -> None:
     deps, *_ = make_deps()
     assert narrate_run.run({"scanId": "not-a-scan-id"}, deps)["skipped"] is True
     assert narrate_run.run({}, deps)["skipped"] is True
+
+
+class _RaisingTable:
+    """A table whose budget write blows up with a botocore-shaped error, as the live
+    ValidationException did (2 Dec 2026): the run must degrade, not skip."""
+
+    def __init__(self) -> None:
+        from botocore.exceptions import ClientError
+
+        self._client_error = ClientError(
+            {"Error": {"Code": "ValidationException", "Message": "bad operand"}}, "UpdateItem"
+        )
+
+    def try_spend_tokens(self, day: str, amount: int, cap: int) -> bool:
+        raise self._client_error
+
+    def adjust_tokens(self, day: str, delta: int) -> None:
+        raise self._client_error
+
+    def list_nodes(self, scan_id: str) -> list[dict[str, Any]]:
+        return [node(), node(purl="pkg:npm/moment@2.29.4", state="ailing")]
+
+    def get_narration(self, purl: str, key: str) -> dict[str, Any] | None:
+        return None
+
+    def put_narration(self, *a: object, **k: object) -> None:
+        raise AssertionError("no cache write without a model call")
+
+    def set_narrative(self, *a: object, **k: object) -> None:
+        pass
+
+
+def test_a_broken_budget_store_degrades_to_templates_per_package() -> None:
+    deps, _table, recorder, client = make_deps()
+    deps.table = _RaisingTable()
+    out = narrate_run.run({"scanId": SCAN_ID}, deps)
+    assert out["narrated"] == 0 and out["fallback"] == 2
+    assert client.converse_calls == []  # nothing is paid for when nothing can be reserved
+    reasons = [d.get("reason") for n, _, d in recorder.metrics if n == "NarrateFallback"]
+    assert reasons == ["store", "store"]
+    assert not out.get("skipped")
+
+
+def test_a_failed_narrative_write_never_fails_the_scan() -> None:
+    deps, _table, recorder, client = make_deps()
+
+    class NoWriteTable(FakeTable):
+        def set_narrative(self, *a: object, **k: object) -> None:
+            raise RuntimeError("write failed")
+
+    deps.table = NoWriteTable()
+    deps.table.create_scan(SCAN_ID, {"scanId": SCAN_ID, "status": "RUNNING"})
+    deps.table.put_nodes(SCAN_ID, [node()])
+    out = narrate_run.run({"scanId": SCAN_ID}, deps)
+    assert out["narrated"] == 1  # the call was made and validated; only the write failed
+    assert len(client.converse_calls) == 1
