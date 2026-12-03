@@ -22,6 +22,23 @@ from scan.store import NARRATION_TTL_SECONDS, NarrateStore
 log = logging.getLogger("graveyard")
 
 GRAVE_STATES: Final = ("dead", "ailing")
+# The reason of a table failure (budget or storage): the package gets the template and
+# the scan continues (live fix of 2 Dec 2026).
+STORE_ERROR: Final = "store"
+
+
+def _describe(exc: Exception) -> str:
+    """What may be logged about a store failure: the error's class name, and for a
+    botocore error the code and operation name - never the message text, which could
+    carry a body (WP1-NAR-9)."""
+    response = getattr(exc, "response", None)
+    if isinstance(response, dict):
+        code = str((response.get("Error") or {}).get("Code", ""))
+        operation = str(getattr(exc, "operation_name", ""))
+        return f"{type(exc).__name__} code={code} op={operation}"
+    return type(exc).__name__
+
+
 type Getter = Callable[[str], str]
 
 
@@ -62,20 +79,32 @@ def _write(
     source: str,
     key: str | None,
     model: str,
-) -> None:
-    deps.table.set_narrative(scan_id, str(node["purl"]), text, source, evidence.NARRATIVE_VERSION)
-    if key is not None:
-        deps.table.put_narration(
-            str(node["purl"]),
-            key,
-            {
-                "text": text,
-                "source": source,
-                "model": model,
-                "promptVersion": prompt.PROMPT_VERSION,
-            },
-            NARRATION_TTL_SECONDS,
+) -> bool:
+    """Store the narrative on the node (and the cache). Best effort: a storage failure
+    is logged and reported as False, and the scan continues (WP1-NAR-6)."""
+    try:
+        deps.table.set_narrative(
+            scan_id, str(node["purl"]), text, source, evidence.NARRATIVE_VERSION
         )
+    except Exception:
+        log.error("narrate set_narrative failed: %s", "set_narrative")
+        return False
+    if key is not None:
+        try:
+            deps.table.put_narration(
+                str(node["purl"]),
+                key,
+                {
+                    "text": text,
+                    "source": source,
+                    "model": model,
+                    "promptVersion": prompt.PROMPT_VERSION,
+                },
+                NARRATION_TTL_SECONDS,
+            )
+        except Exception:
+            log.error("narrate put_narration failed: %s", "put_narration")
+    return True
 
 
 def _fallback(
@@ -85,8 +114,29 @@ def _fallback(
     payload: evidence.Payload,
     reason: str,
 ) -> None:
+    # A storage failure is already logged inside _write; the scan continues (WP1-NAR-6).
     _write(deps, scan_id, node, template.narrative(payload), "template", None, "")
     deps.metric("NarrateFallback", 1, reason=reason)
+
+
+def _spend(deps: NarrateDeps, day: str, est: int, daily_cap: int) -> str:
+    """The daily conditional write. ``""`` when reserved, ``"cap"`` when the day is
+    spent, ``"store"`` when the table itself failed (a store failure degrades to the
+    template, never to a failed scan - live fix of 2 Dec 2026)."""
+    try:
+        return "" if deps.table.try_spend_tokens(day, est, daily_cap) else "cap"
+    except Exception as exc:
+        log.error("narrate try_spend_tokens failed: %s", _describe(exc))
+        return STORE_ERROR
+
+
+def _settle(deps: NarrateDeps, day: str, delta: int) -> None:
+    """Settle the daily counter. Best effort: a failure is logged and swallowed (the
+    tokens were used either way; the next call re-checks the cap)."""
+    try:
+        deps.table.adjust_tokens(day, delta)
+    except Exception as exc:
+        log.error("narrate adjust_tokens failed: %s", _describe(exc))
 
 
 def _caps(deps: NarrateDeps) -> tuple[str, int, int]:
@@ -131,6 +181,7 @@ def run(event: dict[str, Any], deps: NarrateDeps) -> dict[str, Any]:
     scan_budget = budget.ScanBudget(scan_cap)
     day = _day(deps.now())
     day_capped = False
+    store_broken = False  # a failed table degrades to templates, never to a skipped scan
 
     narrated = 0
     fallbacks = 0
@@ -138,15 +189,20 @@ def run(event: dict[str, Any], deps: NarrateDeps) -> dict[str, Any]:
         purl = str(node["purl"])
         payload = payloads[purl]
         key = evidence.evidence_key(payload, prompt.PROMPT_VERSION, model) if model else ""
-        cached = deps.table.get_narration(purl, key) if key else None
+        try:
+            cached = deps.table.get_narration(purl, key) if key else None
+        except Exception as exc:
+            log.error("narrate get_narration failed: %s", _describe(exc))
+            cached = None
         if cached is not None and cached.get("text"):
             # WP1-NAR-8: the same grave never pays twice.
             _write(deps, scan_id, node, str(cached["text"]), "model", None, model)
             deps.metric("NarrateCacheHit", 1)
             narrated += 1
             continue
-        if paused or not model:
-            _fallback(deps, scan_id, node, payload, "kill-switch" if paused else "disabled")
+        if paused or not model or store_broken:
+            reason = "kill-switch" if paused else ("disabled" if not model else STORE_ERROR)
+            _fallback(deps, scan_id, node, payload, reason)
             fallbacks += 1
             continue
         nonce = deps.nonce()
@@ -172,15 +228,19 @@ def run(event: dict[str, Any], deps: NarrateDeps) -> dict[str, Any]:
             _fallback(deps, scan_id, node, payload, "cap")
             fallbacks += 1
             continue
-        if not deps.table.try_spend_tokens(day, est, daily_cap):
-            day_capped = True  # the day is spent: the rest of the scan gets templates
+        spend = _spend(deps, day, est, daily_cap)
+        if spend:
+            if spend == "cap":
+                day_capped = True  # the day is spent: the rest of the scan gets templates
+            else:
+                store_broken = True  # the table failed: templates, but the scan continues
             scan_budget.refund(est)
-            _fallback(deps, scan_id, node, payload, "cap")
+            _fallback(deps, scan_id, node, payload, spend)
             fallbacks += 1
             continue
         result = bedrock.converse(deps.bedrock(), model, prompt.SYSTEM, block)
         if result.reason is not None:
-            deps.table.adjust_tokens(day, -est)
+            _settle(deps, day, -est)
             scan_budget.refund(est)
             _fallback(deps, scan_id, node, payload, result.reason)
             fallbacks += 1
@@ -191,7 +251,7 @@ def run(event: dict[str, Any], deps: NarrateDeps) -> dict[str, Any]:
             deps.bedrock(), deps.guardrail_id, deps.guardrail_version, result.text, "OUTPUT"
         )
         if output_verdict:
-            deps.table.adjust_tokens(day, result.tokens - est)
+            _settle(deps, day, result.tokens - est)
             if output_verdict == bedrock.GUARDRAIL_BLOCKED:
                 deps.metric("NarrateGuardrailBlocked", 1, stage="output")
                 reason = output_verdict
@@ -201,7 +261,7 @@ def run(event: dict[str, Any], deps: NarrateDeps) -> dict[str, Any]:
             fallbacks += 1
             continue
         rejected = validate.reason(result.text, payload, names, nonce)
-        deps.table.adjust_tokens(day, result.tokens - est)
+        _settle(deps, day, result.tokens - est)
         if rejected is not None:
             _fallback(deps, scan_id, node, payload, rejected)
             fallbacks += 1
