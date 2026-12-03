@@ -39,7 +39,7 @@ _TYPED_SIGNALS: Final = (
 # Fixed-list values (enums), not untrusted.
 _FIXED_LIST: Final = ("state", "deadReason", "ecosystem")
 
-NARRATIVE_VERSION: Final = "n1"
+NARRATIVE_VERSION: Final = "n2"
 
 
 def _name_and_ecosystem(purl: str) -> tuple[str, str, str]:

@@ -48,7 +48,7 @@ def test_kill_switch_writes_templates_and_makes_no_call() -> None:
     for purl in (nodes[0]["purl"], nodes[1]["purl"]):
         stored = table.nodes[scan_id][_key(purl)]
         assert stored["narrativeSource"] == "template"
-        assert stored["narrativeVersion"] == "n1"
+        assert stored["narrativeVersion"] == "n2"
     assert any(
         n == "NarrateFallback" and d.get("reason") == "kill-switch" for n, _, d in recorder.metrics
     )
@@ -65,8 +65,8 @@ def test_success_stores_a_model_narrative_and_the_tokens_metric() -> None:
     assert len(client.converse_calls) == 1
     call = client.converse_calls[0]
     assert call["modelId"] == "eu.anthropic.claude-haiku-5-5"
-    assert call["inferenceConfig"] == {"maxTokens": 160}
-    assert call["system"][0]["text"].startswith("You write one short cause-of-death note")
+    assert call["inferenceConfig"] == {"maxTokens": 1024}
+    assert call["system"][0]["text"].startswith("You write one short epitaph")
     assert any(n == "BedrockTokens" and v == 900 for n, v, _ in recorder.metrics)
     # The estimate was reserved before the call and settled after it: the counter holds
     # exactly the tokens the call used (design 3.5).
@@ -284,3 +284,30 @@ def test_a_failed_narrative_write_never_fails_the_scan() -> None:
     out = narrate_run.run({"scanId": SCAN_ID}, deps)
     assert out["narrated"] == 1  # the call was made and validated; only the write failed
     assert len(client.converse_calls) == 1
+
+
+def test_a_failed_narrative_write_logs_the_botocore_code_and_operation(caplog) -> None:
+    """The live Lambda failures were logged as a literal method name, which said
+    nothing about the implicitDeny. The log line must carry the botocore error code
+    and the operation name (via ``_describe``), never the message body (3 Dec 2026)."""
+    import logging
+
+    deps, _table, _recorder, _client = make_deps()
+
+    class DenyTable(FakeTable):
+        def set_narrative(self, *a: object, **k: object) -> None:
+            raise ClientError(
+                {"Error": {"Code": "AccessDeniedException", "Message": "not authorized"}},
+                "PutItem",
+            )
+
+    deps.table = DenyTable()
+    deps.table.create_scan(SCAN_ID, {"scanId": SCAN_ID, "status": "RUNNING"})
+    deps.table.put_nodes(SCAN_ID, [node()])
+    with caplog.at_level(logging.ERROR, logger="graveyard"):
+        out = narrate_run.run({"scanId": SCAN_ID}, deps)
+    assert out["narrated"] == 1  # the write failed; the scan does not
+    line = "\n".join(r.getMessage() for r in caplog.records if "set_narrative" in r.getMessage())
+    assert "code=AccessDeniedException" in line
+    assert "op=PutItem" in line
+    assert "not authorized" not in line  # the message body never reaches the log

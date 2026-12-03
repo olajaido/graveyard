@@ -86,8 +86,8 @@ def _write(
         deps.table.set_narrative(
             scan_id, str(node["purl"]), text, source, evidence.NARRATIVE_VERSION
         )
-    except Exception:
-        log.error("narrate set_narrative failed: %s", "set_narrative")
+    except Exception as exc:
+        log.error("narrate set_narrative failed: %s", _describe(exc))
         return False
     if key is not None:
         try:
@@ -102,8 +102,8 @@ def _write(
                 },
                 NARRATION_TTL_SECONDS,
             )
-        except Exception:
-            log.error("narrate put_narration failed: %s", "put_narration")
+        except Exception as exc:
+            log.error("narrate put_narration failed: %s", _describe(exc))
     return True
 
 

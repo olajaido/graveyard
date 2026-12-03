@@ -16,6 +16,40 @@ from core.purl import package_key, parse_purl
 SCAN_TTL_SECONDS: Final = 30 * 24 * 3600
 AUTOPSY_TTL_SECONDS: Final = 24 * 3600
 NARRATION_TTL_SECONDS: Final = 24 * 3600
+# The DynamoDB actions the narrate store issues (the methods of ``NarrateStore`` on
+# ``DynamoScanTable``: get_node, list_nodes, set_narrative, get_narration,
+# put_narration, try_spend_tokens, adjust_tokens). The narrate role's Table statement
+# is pinned to exactly this set by scan/tests/test_narrate_store.py: after the live
+# IAM failure of 3 Dec 2026 (set_narrative reached the table through ``batch_writer``,
+# which the role was never granted), set_narrative writes its single node with one
+# ``put_item`` - the same item shape as ``put_nodes`` - so the role needs no
+# ``dynamodb:BatchWriteItem``.
+NARRATE_TABLE_ACTIONS: Final = (
+    "dynamodb:GetItem",
+    "dynamodb:PutItem",
+    "dynamodb:Query",
+    "dynamodb:UpdateItem",
+)
+# The DynamoScanTable methods the narrate task calls, directly or through each other.
+NARRATE_TABLE_METHODS: Final = (
+    "get_node",
+    "list_nodes",
+    "set_narrative",
+    "get_narration",
+    "put_narration",
+    "try_spend_tokens",
+    "adjust_tokens",
+)
+# The table-client method each DynamoDB API call maps to (the pin test walks these
+# methods' bodies with ``ast`` and compares with NARRATE_TABLE_ACTIONS).
+_TABLE_CALL_ACTIONS: Final = {
+    "get_item": "dynamodb:GetItem",
+    "query": "dynamodb:Query",
+    "put_item": "dynamodb:PutItem",
+    "update_item": "dynamodb:UpdateItem",
+    "batch_writer": "dynamodb:BatchWriteItem",
+    "batch_get_item": "dynamodb:BatchGetItem",
+}
 BUDGET_TTL_SECONDS: Final = 3 * 24 * 3600
 UPDATABLE_META: Final = frozenset(
     {"status", "stage", "counts", "partial", "modelVersion", "errorCode", "updatedAt", "services"}
@@ -240,14 +274,24 @@ class DynamoScanTable:
     # ------------------------------------------------------- narrate (weekend-p1 3.6)
     def set_narrative(self, scan_id: str, purl: str, text: str, source: str, version: str) -> None:
         """Write the narrative onto the node document. The node is read, the three
-        fields are added and the whole document is written back under the same key."""
+        fields are added and the whole document is written back under the same key,
+        with one ``put_item`` - never ``put_nodes``/``batch_writer`` (a BatchWriteItem
+        the narrate role is not granted, the live Lambda failure of 3 Dec 2026; the
+        same pk/sk/doc/ttl item shape as ``put_nodes``)."""
         node = self.get_node(scan_id, purl)
         if node is None:
             return
         node["narrative"] = text
         node["narrativeSource"] = source
         node["narrativeVersion"] = version
-        self.put_nodes(scan_id, [node])
+        self._table.put_item(
+            Item={
+                "pk": f"SCAN#{scan_id}",
+                "sk": f"NODE#{purl_key(purl)}",
+                "doc": json.dumps(node, separators=(",", ":")),
+                "ttl": self._clock() + SCAN_TTL_SECONDS,
+            }
+        )
 
     def get_narration(self, purl: str, key: str) -> Doc | None:
         item = self._live(

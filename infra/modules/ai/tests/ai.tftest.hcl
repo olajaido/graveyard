@@ -88,6 +88,30 @@ run "the_narrate_function_carries_the_ai_boundary_and_only_the_bedrock_grants" {
   }
 }
 
+run "the_table_statement_grants_exactly_what_the_narrate_store_calls_use" {
+  command = plan
+
+  # The live Lambda failure of 3 Dec 2026: set_narrative reached the table through
+  # batch_writer (dynamodb:BatchWriteItem), which the role was never granted
+  # (IAM simulator: implicitDeny; 100/100 succeeded locally as admin, 0/100 in the
+  # function). The store now writes its single node with put_item, and this pin keeps
+  # the Table statement at exactly the four actions those calls issue: GetItem, Query,
+  # UpdateItem, PutItem. The Python-side derivation lives in
+  # backend/scan/tests/test_narrate_store.py.
+  assert {
+    condition     = toset(one([for s in jsondecode(output.narrate_policy_json).Statement : s.Action if s.Sid == "Table"])) == toset(["dynamodb:GetItem", "dynamodb:Query", "dynamodb:UpdateItem", "dynamodb:PutItem"])
+    error_message = "Exactly GetItem, Query, UpdateItem and PutItem: the actions the narrate store issues, no BatchWriteItem, nothing more."
+  }
+  assert {
+    condition     = !contains(one([for s in jsondecode(output.narrate_policy_json).Statement : s.Action if s.Sid == "Table"]), "dynamodb:BatchWriteItem")
+    error_message = "The narrate role holds no BatchWriteItem (least privilege: set_narrative is one put_item)."
+  }
+  assert {
+    condition     = toset(one([for s in jsondecode(output.narrate_policy_json).Statement : s.Resource if s.Sid == "Table"])) == toset(["arn:aws:dynamodb:eu-west-2:123456789012:table/graveyard-dev-data"])
+    error_message = "The table ARN only, never an index or a wildcard."
+  }
+}
+
 run "the_guardrail_is_classic_tier_prompt_attack_on_the_input_and_harm_filters_on_the_output" {
   command = plan
 
