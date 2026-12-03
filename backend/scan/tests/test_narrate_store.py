@@ -10,15 +10,22 @@ service does, so the expressions are tested as they will run.
 
 from __future__ import annotations
 
+import ast
+import re
+from pathlib import Path
 from typing import Any
 
 import boto3
 from moto import mock_aws
 
-from scan.store import BUDGET_TTL_SECONDS, DynamoScanTable
+from scan import store as store_module
+from scan.store import BUDGET_TTL_SECONDS, DynamoScanTable, purl_key
 
 NOW = 1_763_000_000
 DAY = "20261202"
+
+# The narrate role's inline policy (infra/modules/ai/function.tf, Sid "Table").
+NARRATE_ROLE_TF = Path(__file__).resolve().parents[3] / "infra" / "modules" / "ai" / "function.tf"
 
 
 def _table() -> tuple[DynamoScanTable, list[int]]:
@@ -145,9 +152,83 @@ def test_set_narrative_writes_the_three_fields_onto_the_node() -> None:
     assert node["narrative"] == "It has been quiet."
     assert node["narrativeSource"] == "model"
     assert node["narrativeVersion"] == "n1"
+    # the item is the put_nodes shape: pk/sk/doc, and a scan-lived ttl
+    raw = _raw_item("SCAN#S1", f"NODE#{purl_key('pkg:npm/left-pad@1.3.0')}")
+    assert raw["doc"] is not None
+    assert "narrative" in raw["doc"]
     # an unknown purl is a no-op, not an error
     table.set_narrative("S1", "pkg:npm/missing@1.0.0", "x", "template", "n1")
     assert table.get_node("S1", "pkg:npm/missing@1.0.0") is None
+
+
+class _SpyTable:
+    """A resource-level Table that records the name of every API the store calls, so
+    a test can see PutItem versus BatchWriteItem (the live IAM failure, 3 Dec 2026)."""
+
+    def __init__(self, inner: Any) -> None:
+        self._inner = inner
+        self.calls: list[str] = []
+
+    def __getattr__(self, name: str) -> Any:
+        self.calls.append(name)
+        return getattr(self._inner, name)
+
+
+@mock_aws
+def test_set_narrative_uses_one_put_item_and_never_the_batch_writer() -> None:
+    """The live Lambda failure: 100/100 narrations succeeded locally (admin) and 0/100
+    in the function, because ``set_narrative`` went through ``put_nodes`` ->
+    ``batch_writer`` -> ``dynamodb:BatchWriteItem``, which the narrate role is not
+    granted (IAM simulator: implicitDeny). The single-node write is one ``put_item``."""
+    table, _clock = _table()
+    table.create_scan("S1", {"scanId": "S1", "status": "RUNNING"})
+    table.put_nodes("S1", [{"purl": "pkg:npm/left-pad@1.3.0", "state": "dead"}])
+    spy = _SpyTable(table._table)
+    table._table = spy
+    table.set_narrative("S1", "pkg:npm/left-pad@1.3.0", "It has been quiet.", "model", "n1")
+    assert "put_item" in spy.calls
+    assert "batch_writer" not in spy.calls
+    node = table.get_node("S1", "pkg:npm/left-pad@1.3.0")
+    assert node is not None and node["narrative"] == "It has been quiet."
+
+
+# ------------------------------------------------- the narrate role's DynamoDB actions
+
+
+def _actions_the_narrate_store_issues() -> set[str]:
+    """The DynamoDB actions the narrate store's methods actually issue, derived from
+    the code: walk the bodies of the ``NARRATE_TABLE_METHODS`` of ``DynamoScanTable``
+    and map every table-resource call to its API."""
+    tree = ast.parse(Path(store_module.__file__).read_text())
+    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "DynamoScanTable")
+    actions: set[str] = set()
+    for fn in cls.body:
+        if not isinstance(fn, ast.FunctionDef) or fn.name not in store_module.NARRATE_TABLE_METHODS:
+            continue
+        for call in ast.walk(fn):
+            if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute):
+                action = store_module._TABLE_CALL_ACTIONS.get(call.func.attr)
+                if action is not None:
+                    actions.add(action)
+    return actions
+
+
+def _actions_the_narrate_role_grants() -> set[str]:
+    """The DynamoDB actions of the narrate role's Table statement (Sid "Table" in
+    infra/modules/ai/function.tf)."""
+    match = re.search(r'Sid = "Table".*?Action = \[(.*?)\]', NARRATE_ROLE_TF.read_text(), re.S)
+    assert match is not None, "the narrate role has a Table statement"
+    return set(re.findall(r'"(dynamodb:[A-Za-z]+)"', match.group(1)))
+
+
+def test_the_narrate_role_grants_exactly_the_actions_the_store_issues() -> None:
+    derived = _actions_the_narrate_store_issues()
+    # the store itself stays inside its declared set
+    assert derived == set(store_module.NARRATE_TABLE_ACTIONS)
+    # and the role grants exactly that set - no BatchWriteItem, nothing extra
+    granted = _actions_the_narrate_role_grants()
+    assert granted == derived
+    assert "dynamodb:BatchWriteItem" not in granted
 
 
 @mock_aws

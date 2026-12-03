@@ -15,22 +15,37 @@ MAX_SENTENCES: Final = 2
 _URL: Final = re.compile(r"(https?://|www\.|://|\b[a-z0-9.-]+\.(com|net|org|io|dev)\b)", re.I)
 _MARKDOWN: Final = re.compile(r"(\]\(|`|\*\*|^#|\[)")
 _HTML: Final = re.compile(r"<[a-zA-Z/!?]|&[a-z]+;")
-# A closed list of command starters; the validator is the second gate, the guardrail the first.
+# Command phrases only, never a bare ecosystem or tool name: "npm " alone rejected
+# "The time-stamp npm package ..." as a command (live false positive, 3 Dec 2026).
+# Every entry is a full command phrase a reader could paste into a shell.
 _COMMANDS: Final = (
-    "npm ",
+    "npm install",
+    "npm i ",
+    "npm ci",
+    "npm uninstall",
+    "npm remove",
     "npx ",
-    "pnpm ",
-    "yarn ",
-    "pip ",
-    "pip3 ",
-    "uv ",
+    "pnpm add",
+    "pnpm install",
+    "pnpm remove",
+    "yarn add",
+    "yarn install",
+    "yarn remove",
+    "pip install",
+    "pip uninstall",
+    "pip3 install",
+    "pip3 uninstall",
+    "uv add",
+    "uv pip ",
     "curl ",
     "wget ",
     "sudo ",
-    "rm ",
+    "rm -rf",
+    "| sh",
+    "| bash",
+    "chmod ",
     "eval(",
     "import ",
-    "cd ",
 )
 _SENTENCE_SPLIT: Final = re.compile(r"[.!?]+(?:\s|$)")
 _DIGITS: Final = re.compile(r"\d+")

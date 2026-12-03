@@ -3,23 +3,32 @@ builds one, reads an environment variable or a secret.
 
 Two calls only: ``ApplyGuardrail`` on the untrusted block (source INPUT) before the
 model, and again on the model text (source OUTPUT) after it; then the non-streaming
-``Converse`` with maxTokens 160 only (no temperature, topP or topK: the EU haiku 5.5
+``Converse`` with maxTokens 1024 only (no temperature, topP or topK: the EU haiku 5.5
 profile rejects a set temperature). No streaming call, no tool configuration, no
 managed agent. The error reasons are the closed set of design 3.4; every one of them
-maps to the fallback.
+maps to the fallback. ``truncated`` is its own reason: the live dev run of 3 Dec 2026
+showed stopReason max_tokens with empty text at content[0] (the reasoning block), which
+was mislabelled ``invalid``; it is a length problem, not a request problem, and the
+output length is enforced by the validator, not by the token cap.
 """
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from typing import Any, Final, Protocol
 
+log = logging.getLogger("graveyard")
+
 # The closed reason set. Every reason means: use the template.
-REASONS: Final = ("throttled", "timeout", "access", "invalid", "error")
+REASONS: Final = ("throttled", "timeout", "access", "invalid", "truncated", "error")
 GUARDRAIL_BLOCKED: Final = "blocked"
 GUARDRAIL_ERROR: Final = "guardrail_error"
 
-MAX_TOKENS: Final = 160
+# The live dev run returned reasoning blocks and empty text at maxTokens 160 (3 Dec
+# 2026): the cap, not the model, cut the epitaph. 1024 gives the two-sentence n2
+# prompt room; the length the user sees is still enforced by the validator (320).
+MAX_TOKENS: Final = 1024
 # No temperature, topP or topK: the live eu.anthropic.claude-haiku-5-5 profile rejects a
 # set temperature with ValidationException (found on the dev live check, T4.3). Only
 # maxTokens travels. Determinism comes from the prompt and the validators, not from a
@@ -80,8 +89,21 @@ def apply_guardrail(
 
 
 def _text_of(message: dict[str, Any]) -> str:
+    """The text of a Converse message: every ``text`` block, never the reasoning ones.
+
+    A live response interleaves ``reasoningContent`` (or other) blocks with ``text``
+    blocks (3 Dec 2026), so joining content[0] alone loses the answer. Non-text blocks
+    are logged by their key names only - never their content (WP1-NAR-9)."""
     parts = message.get("content") or []
-    return "".join(str(b.get("text", "")) for b in parts if isinstance(b, dict))
+    texts: list[str] = []
+    for block in parts:
+        if not isinstance(block, dict):
+            continue
+        if "text" in block:
+            texts.append(str(block.get("text", "")))
+        else:
+            log.info("narrate converse non-text block keys=%s", sorted(block))
+    return "".join(texts)
 
 
 def converse(client: BedrockClient, model_id: str, system: str, user: str) -> CallResult:
@@ -102,7 +124,11 @@ def converse(client: BedrockClient, model_id: str, system: str, user: str) -> Ca
     )
     text = _text_of(message) if isinstance(message, dict) else ""
     if not text.strip():
-        return CallResult("", tokens, "invalid")
+        # stopReason max_tokens with no text is the cap cutting the answer before any
+        # text block was emitted: its own reason, never confused with a request that
+        # the service rejected as malformed (that stays "invalid").
+        stop = str(response.get("stopReason") or "")
+        return CallResult("", tokens, "truncated" if stop == "max_tokens" else "invalid")
     return CallResult(text, tokens, None)
 
 

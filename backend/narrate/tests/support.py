@@ -13,6 +13,8 @@ from scan.fakes import FakeTable
 FIXTURES = Path(__file__).parent / "fixtures"
 NOW = 1_763_000_000.0
 AS_OF = "2026-11-13"
+# Other package names of the same scan, for the no-other-name check.
+NAMES = ["request", "moment", "node-uuid", "chalk"]
 SCAN_ID = new_scan_id(1_763_000_000_000, bytes(range(10)), bytes(range(8)))
 
 
