@@ -1,0 +1,24 @@
+# gitleaks allow-list.
+# The 5 v8.18.4 findings below were reviewed on 4 Dec 2026 and confirmed NOT to be
+# credentials: they are fake test tokens / test fixtures, or SHA-256 file
+# hashes in the frozen eval lock (path -> 64-hex digest).
+# The last entry is a gitleaks v8.30.1-only false positive, also reviewed
+# 4 Dec 2026: not a credential either (package names, see its comment).
+# Format: <commit>:<file>:<rule>:<line> (from `gitleaks detect --report-format json`).
+
+# eval lock: SHA-256 file hashes, frozen eval artefact — do not edit.
+f2e230ed66c14ed537cca0f4eb065b12a6ad7e0b:eval/V1_LOCK.json:generic-api-key:65
+f2e230ed66c14ed537cca0f4eb065b12a6ad7e0b:eval/V1_LOCK.json:generic-api-key:94
+
+# test fixture: fake "ghp_" token (alphabet/digits placeholder value).
+39176bbb823e28d7d06fbc94cf870bb265dcc126:backend/cli/tests/test_requirements_file.py:github-pat:236
+
+# test fixtures: fake "tok-…" test tokens.
+628240266f74999d6e5c6873f43069f1e2dec760:backend/sources/tests/test_record_script.py:generic-api-key:60
+f0b472326023b74fa248dbbd88c850019367863d:backend/sources/tests/test_gateway.py:generic-api-key:46
+
+# gitleaks v8.30.1 false positive, reviewed 4 Dec 2026, not a credential:
+# the file is the pinned npm-high-impact package-name list (one JSON line);
+# the rule matched a fragment of two package names ("token-lists",
+# "after-heavy-web3-son"), not a hash or a key.
+6684efdf1da0c4c9aac9404f4b74d2d1eb3977f0:eval/heldout/snapshot/npm-high-impact.json:generic-api-key:1
