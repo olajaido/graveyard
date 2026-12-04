@@ -1,6 +1,6 @@
 # Graveyard
 
-Graveyard finds the dead dependencies hiding in your npm and PyPI lockfiles, shows the evidence for every death, and opens a draft pull request to bury them.
+Graveyard finds the dead dependencies hiding in your npm and PyPI lockfiles, shows the evidence for every death, and — where Last Rites is enabled (currently the dev environment and the demo) — opens a draft pull request to bury them.
 
 **Live app:** <https://lastrites.dev> · **Demo repo:** [olajaido/haunted-house](https://github.com/olajaido/haunted-house) · Built with [Kiro](https://kiro.dev) for Kiroween 2026.
 
@@ -12,7 +12,7 @@ Dependabot upgrades what's alive. Graveyard deals with what's dead: the deprecat
 - **The graveyard.** Every package that is not Alive gets a grave: state (Resting, Ailing, Dead), Cursed (unfixable vulnerability) and Wounded (fixable one), sorted by exposure and blast radius. A spooky scene by default; **Lights On** is one click and gives a plain table.
 - **The death certificate.** One page per package: the verdict, the deterministic **mortality score** (0–100) with every contributing signal, the raw evidence with its source URL, and the paths through which the package reaches you. Every point is traceable; nothing is hand-waved.
 - **AI epitaphs.** A short, grounded narrative per grave, written by Amazon Bedrock (Claude, EU region) behind a Bedrock Guardrails prompt-attack filter, from labelled evidence only. The model never computes the score; if the LLM call fails, a template falls in.
-- **Last Rites.** For the demo, Graveyard plans a remediation (upgrade, replace or deprecate) and opens a **draft** pull request. It never merges: a human always disposes. Allow-listed repos only, rate-limited, dev environment only.
+- **Last Rites.** For the demo, Graveyard plans a deterministic replacement for a dead package that has a built-in or standard-library successor, and opens a **draft** pull request. It never merges: a human always disposes. Allow-listed repos only, rate-limited, dev environment only.
 
 ## Architecture
 
