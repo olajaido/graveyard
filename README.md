@@ -4,11 +4,11 @@ Graveyard finds the dead dependencies hiding in your npm and PyPI lockfiles, sho
 
 **Live app:** <https://lastrites.dev> · **Demo repo:** [olajaido/haunted-house](https://github.com/olajaido/haunted-house) · Built with [Kiro](https://kiro.dev) for Kiroween 2026.
 
-Dependabot upgrades what's alive. Graveyard deals with what's dead: the deprecated, archived and unmaintained packages that every codebase carries, with an unfixable vulnerability detection on top. No account needed: point it at a public GitHub repo or upload a CycloneDX SBOM, and read the results.
+Dependabot upgrades what's alive. Graveyard deals with what's dead: the deprecated, archived and unmaintained packages that every codebase carries, with an unfixable vulnerability detection on top. No account needed: point it at a public GitHub repo and read the results.
 
 ## What it does
 
-- **Exhume.** Paste a public repo (`owner/name`) or upload a CycloneDX SBOM. Graveyard resolves the dependency graph across services, without ever cloning or running your code.
+- **Exhume.** Paste a public repo (`owner/name`). Graveyard resolves the dependency graph across services, without ever cloning or running your code.
 - **The graveyard.** Every package that is not Alive gets a grave: state (Resting, Ailing, Dead), Cursed (unfixable vulnerability) and Wounded (fixable one), sorted by exposure and blast radius. A spooky scene by default; **Lights On** is one click and gives a plain table.
 - **The death certificate.** One page per package: the verdict, the deterministic **mortality score** (0–100) with every contributing signal, the raw evidence with its source URL, and the paths through which the package reaches you. Every point is traceable; nothing is hand-waved.
 - **AI epitaphs.** A short, grounded narrative per grave, written by Amazon Bedrock (Claude, EU region) behind a Bedrock Guardrails prompt-attack filter, from labelled evidence only. The model never computes the score; if the LLM call fails, a template falls in.
@@ -97,7 +97,7 @@ CI flow: merge to `main` → plan dev and prod → apply dev → a required revi
 ## Security notes
 
 - **Least privilege:** one IAM role per Lambda, scoped to specific resource ARNs; two GitHub Apps, one read-only Reader for fetching, one Rites app with `contents:write`/`pull_requests:write` on allow-listed repos only. No user code is ever executed; resolution is metadata-only.
-- **Boundaries:** the server builds every GitHub URL from a validated `owner/name`; no caller-supplied URL is fetched (no SSRF). Uploads are size-capped, JSON-only, streamed with depth limits.
+- **Boundaries:** the server builds every GitHub URL from a validated `owner/name`; no caller-supplied URL is fetched (no SSRF). Streamed with depth limits.
 - **Untrusted by default:** third-party text (READMEs, advisories) is treated as attacker-controllable; the Bedrock Guardrails prompt-attack filter runs on every call that touches it, and the LLM never writes the remediation, it only picks a deterministic codemod rule.
 - **Access Analyzer gate:** every CI apply fails if IAM Access Analyzer reports an external or unused access finding.
 - **Supply chain:** every dependency pinned with a lockfile, images by digest, actions by SHA; gitleaks on every commit (allow-list in `.gitleaksignore`, reviewed findings only).
